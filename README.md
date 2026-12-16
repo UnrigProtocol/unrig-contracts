@@ -1,18 +1,23 @@
 # Unrig Protocol
 
-Smart contracts of the Unrig prediction-market protocol, v1.0.0.
+Smart contracts of the Unrig prediction market protocol, v1.0.0.
 
 ## Overview
 
-Unrig is a permissionless prediction-market protocol on Ethereum. Anyone can create a market by paying
-150 USDC (a 50 USDC creation fee and a 100 USDC bond); positions are weighted by principal times the time they
-carry risk, and can be exited before the market ends at a continuously priced penalty. Outcomes are resolved in
-stages: the creator's report, backup reporting, a closing challenge period, UMA arbitration and, as the final
-step, Community Sovereign Voting by $UNRIG stakers. At settlement, winners are paid and $UNRIG is minted:
-10 times the market's profit pool in USDC terms.
+Unrig is a prediction market protocol built on Ethereum. Those who predict correctly split the funds of those who
+predict incorrectly, and the more risk they take on, the larger their share.
 
-The protocol's design document is the [whitepaper](docs/whitepaper/whitepaper.md); the contracts implement it.
-Code comments cite it by chapter, as `WP Ch.N`.
+Unrig's risk pricing does not depend on liquidity. Even if a market has only a handful of participants and its
+price barely moves from beginning to end, it still functions normally. Anyone can create a market on Unrig and
+earn returns from how they run it. The trading mechanism also leaves no room for profitable manipulation.
+
+The contracts are not upgradeable. They are deployed on Ethereum mainnet at the addresses listed under
+[Deployments](#deployments).
+
+This repository contains the contracts, their tests, the [whitepaper](docs/whitepaper/whitepaper.md), the
+[audit report](audits/measure-twice-2026-12.md) and the list of [known issues](docs/known-issues.md). The
+whitepaper is the protocol's design document and the contracts implement it; code comments cite it by chapter, as
+`WP Ch.N`.
 
 ## Contracts
 
