@@ -1,0 +1,52 @@
+# Foundry configuration for the Unrig contracts.
+
+[profile.default]
+src = "src"
+out = "out"
+test = "test"
+libs = []                       # No package dependencies or remappings: the one third-party file,
+                                # src/lib/FixedPointMathLib.sol, is Solady v0.1.26 vendored unmodified (MIT header kept)
+
+solc_version = "0.8.26"
+evm_version = "cancun"          # the reentrancy lock uses transient storage (tload/tstore)
+optimizer = true
+optimizer_runs = 200
+via_ir = false
+
+bytecode_hash = "none"
+cbor_metadata = false
+
+force = false
+build_info = true
+extra_output = ["storageLayout"]
+
+deny = "never"
+
+# Tests compile with legacy. MarketsSplit compiles only with via-IR, so tests deploy it from its artifact in
+# out-ir-chk via vm.getCode; that directory must be readable and built from the current sources.
+fs_permissions = [{ access = "read", path = "./out" }, { access = "read", path = "./out-ir-chk" }]
+
+[profile.default.fuzz]
+runs = 64
+
+# via-IR profile (MarketsSplit compiles only with via-IR): same sources, separate out and cache directories so
+# switching profiles does not overwrite the default build
+[profile.ir200]
+via_ir = true
+optimizer_runs = 200
+out = "out-ir200"
+cache_path = "cache-ir200"
+
+[fmt]
+line_length = 120
+tab_width = 4
+bracket_spacing = false
+ignore = ["src/lib/FixedPointMathLib.sol"]
+
+# Invariant tests (test/invariant/StakingInvariants.t.sol): one step can cost millions of gas, so the default
+# runs = 256 x depth = 500 takes very long. This size still reaches the commit -> reveal -> classify sequence.
+[profile.default.invariant]
+runs = 24
+depth = 60
+fail_on_revert = false
+call_override = false

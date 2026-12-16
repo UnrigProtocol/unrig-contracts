@@ -1,0 +1,9 @@
+The primary license for the Unrig contracts is the Business Source License 1.1 (`BUSL-1.1`),
+see [`licenses/BUSL_LICENSE`](./licenses/BUSL_LICENSE). However, some files are licensed under the MIT License:
+
+- All files in `src/interfaces/` are licensed under `MIT` (as indicated in their SPDX headers),
+  see [`licenses/MIT_LICENSE`](./licenses/MIT_LICENSE).
+- `src/lib/FixedPointMathLib.sol` is taken unmodified from Solady and is licensed under `MIT`,
+  see [`licenses/SOLADY_LICENSE`](./licenses/SOLADY_LICENSE).
+- All files in `test/` are licensed under `MIT` (as indicated in their SPDX headers),
+  see [`licenses/MIT_LICENSE`](./licenses/MIT_LICENSE).
