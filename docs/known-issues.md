@@ -1688,6 +1688,15 @@ subtraction. Designed exceptions: price reads revert the whole call when too lit
 re-throw non-payload reverts from `StakeFund`; market text views rely on every chunk having been created by the
 factory.
 
+**Known deviation.** `MarketsSplit.quoteBuyIn`, and `LensMarkets.quoteBuyIn` which forwards to it, revert with an
+arithmetic panic (`0x11`) instead of returning `CAPACITY` when the market's current total principal is non-zero and
+`amount` is greater than `type(uint256).max` minus that principal. The capacity check adds the two values before
+comparing, and the addition overflows. Such an amount is about 2^132 times the per-market capacity of 2^124, so
+only a deliberately constructed input reaches it. No funds are involved: for the same input `buyIn` also reverts
+(with the same panic instead of `PrincipalCapacity`), and ordinary quotes and buy-ins are unaffected. Front ends
+should keep `amount` below 2^124 before calling the quote. Reported by Kiluwan through the bug bounty programme in
+December 2026.
+
 **Rationale.** Lens views are specified not to revert for any input or switch state when given enough gas. A price
 read with too little gas reverts because a failure caused by the caller's gas is not "unavailable".
 
