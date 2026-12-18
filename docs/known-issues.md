@@ -819,7 +819,9 @@ months; apart from the monthly release the fund is an ordinary address.
 
 **Impact.** Traders, creators and promoters in markets settled within the phase; losers, treasury and team get no
 Early Rewards. `quoteAllocate` is a pure function front ends can use; `stageEndAt()` and `allocated()` show the
-phase and the accounted total.
+phase and the accounted total. `quoteAllocate` caps `participantMint` at `totalMint` before applying the formula
+given in `IEarlyRewards`; this version always passes `participantMint <= totalMint`, so the two agree, and a direct
+caller passing a larger value gets the capped result.
 
 ### 2.23 The 5 billion Early Rewards cap limits the accounted total; accounted and minted amounts may differ
 
@@ -1099,7 +1101,11 @@ Interfaces and indexers escape bidirectional controls when displaying; UMA asser
 **Impact.** UMA requesters pay gas proportional to the text. If a market's text makes a request exceed the
 per-transaction gas limit, its UMA path is unavailable and it relies on local reporting or the vote. Creation is
 bounded by the same limit at a higher cost per byte (the text is stored as contract code), which bounds text size;
-the assertion includes an anti-injection notice, the text hash and where to read the text on-chain.
+the assertion includes an anti-injection notice, the text hash and where to read the text on-chain. The notice
+refers to "the final LABEL line", which is the protocol's line followed by the asserted option's creator-supplied
+label; a label containing line breaks can therefore put further lines that look like LABEL lines after it. The
+contracts never parse the text (an assertion is bound to its market and option index by typed fields), and the
+notice already states that creator text may imitate such lines.
 
 ### 3.7 The ETH price takes the lower of two sources, and an unavailable source gives 0; sources and forwarded gas are fixed, so external changes can silently stop $UNRIG reservations for ETH markets
 
@@ -1508,7 +1514,9 @@ shares, promoter shares and Early Rewards (5.16); the fee remainder joins distri
 promoter deduction rounds up and is then capped, so the creator receives a few smallest units less. Unminted
 reservations are released to the global allowance at settlement. Each market pool has a cap "cumulative payouts ≤
 this market's pool", beyond which payouts revert. Division remainders stay in `MarketsSplit`; there is no sweep
-function.
+function. The `mint` field of the `Settled` event is the amount before the four minting shares are rounded down,
+so the amount actually minted is 0 to 3 wei lower; `Token.minted()` and the sum of the `MarketMinted` events give
+the exact figure.
 
 - Tokens transferred directly to `MarketsSplit`, `Converter`, `Token`, `EarlyRewards`, `StakeFund` or `StakeVote`
   belong to no pool and cannot be recovered.
@@ -1696,6 +1704,22 @@ only a deliberately constructed input reaches it. No funds are involved: for the
 (with the same panic instead of `PrincipalCapacity`), and ordinary quotes and buy-ins are unaffected. Front ends
 should keep `amount` below 2^124 before calling the quote. Reported by Kiluwan through the bug bounty programme in
 December 2026.
+
+**The same addition in three write paths.** Outside the views, three functions also add before they compare and
+revert with an arithmetic panic (`0x11`) instead of their documented error when given a value no caller can
+legitimately use: `Token.revokePendingMinter(index)` with
+`index = type(uint256).max` (instead of `NotLastEntry`; owner only); `SovereignVoting.commit` with an amount near
+2^96 while the voter has other commits (instead of `VoteQuotaExceeded`); and `StakeFund.stake` with an amount near
+2^96 by an account that already has stake (instead of the token's transfer error). All three revert either way and
+change no state.
+
+**`finalizedReady` and bond fields for a nonexistent market or key.** `MarketsSplit.claimInputs` and `settleInputs`,
+and `LensMarkets.market` and `weights`, compute `finalizedReady` as `finalizedCount == usedCount`, which is true
+(0 = 0) for a market id that was never created; `LensMarkets.market` also returns the stable asset address for such
+an id. For claim kind `BOND`, `claimInputs` returns `userBondTotal`, `creatorBondBound` and `creatorBondOption`
+whatever the key. These fields are therefore not all zero for a nonexistent market or an out-of-range key, although
+the interface comments say such reads return 0. `Settlement` checks through `Outcome` that the market exists before
+it uses these inputs, so no claim is affected; front ends should check that `brief(mid).creator` is non-zero first.
 
 **Rationale.** Lens views are specified not to revert for any input or switch state when given enough gas. A price
 read with too little gas reverts because a failure caused by the caller's gas is not "unavailable".
@@ -2391,6 +2415,16 @@ Ethereum mainnet. Neither the contracts nor the deployment check verify `U0 % 12
 
 **Location.** `src/base/StakingPersonal.sol`, `_slow` (the `y == nowTs` branch when `y` is also a window end).
 
+**Related case: the second a lock window starts.** The same kind of dust arises one boundary earlier, on both
+settlement paths. A wrong or unrevealed vote earns no dividends on the voted amount for 30 periods, starting at a
+period boundary. If a block's timestamp equals that exact second and, within it, a stake reduction lowers the
+global weight before such an account is settled, the accumulator increase of that second is still credited to the
+voted amount, and the same amount is injected again when the window ends. The sum owed then exceeds the amount
+credited by at most (whole tokens in the global weight) wei, with the same effect as above: the last claim reverts
+with `RewardExceedsCredited` until the difference is topped up through `inject`. One second later the books match.
+The condition and the mitigation are the same: a block timestamp equal to a period boundary, which is impossible
+on Ethereum mainnet while `U0` is a multiple of 12. The deployed `U0` is 0.
+
 ### MT-04 `entitlementOf`, `claimBreakdown` and `referralItems` under-report; use `previewClaim`
 
 **Severity.** Low (read-only).
@@ -2428,6 +2462,10 @@ in the buy-in event (5.15), and do not rely on the three functions above.
 - `used` in `previewQuota`. The lens takes `used` from its own lock split, which subtracts a correctly voted amount
   only after that key is ready; `StakeVote._quota` subtracts it unconditionally. When a key is not yet ready and the
   account has correct votes, the displayed `used` is too high.
+
+A related display detail, not an audit finding: for an account with no ballot in a market, `ballotState` returns
+zero `amount` and `state` together with the window times derived from period 0 (non-zero `boostStart`, `boostEnd`
+and `lockEnd`). The zero amount identifies the empty case.
 
 **Impact.** Display only. The real allowance, the `q` field of `previewQuota`, is read from `StakeVote` and is not
 affected; no funds and no voting decisions depend on these fields.
