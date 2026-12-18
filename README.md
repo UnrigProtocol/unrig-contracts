@@ -4,17 +4,33 @@ Smart contracts of the Unrig prediction market protocol, v1.0.0.
 
 ## Overview
 
-Unrig is a prediction market protocol built on Ethereum. Those who predict correctly split the funds of those who
-predict incorrectly, and the more risk they take on, the larger their share.
+Unrig is base-layer infrastructure for prediction markets, built on Ethereum. Anyone can create their own
+prediction market on Unrig and earn from running it.
 
-Unrig's risk pricing does not depend on liquidity. Even if a market has only a handful of participants and its
-price barely moves from beginning to end, it still functions normally. Anyone can create a market on Unrig and
-earn returns from how they run it. The trading mechanism also leaves no room for profitable manipulation.
+Existing prediction markets depend on liquidity provision to function, so the limits of liquidity set the limits of
+where prediction markets can exist. Unrig's risk pricing does not depend on liquidity. Counterparties emerge
+naturally from the incentives that risk pricing itself creates. Even if a market sees only a handful of
+participants and barely any price movement from start to finish, it still works normally. At any time, on any
+topic, a prediction market exists the moment someone is willing to take a position.
 
-The contracts are not upgradeable. They are deployed on Ethereum mainnet at the addresses listed under
-[Deployments](#deployments).
+Manipulation has existed for as long as financial markets have, because manipulators can profit from it. Unrig's
+mathematical structure eliminates the very possibility of such profit: each participant's return is calculated
+strictly by formula from the real risk they bear; manipulators cannot create any return for themselves beyond what
+the formula gives them; and the cost of carrying out manipulation is strictly positive. As a result, traders only
+need to judge the event itself and no longer have to play against manipulators and a complex market.
 
-This repository contains the contracts, their tests, the [whitepaper](docs/whitepaper/whitepaper.md), the
+Existing prediction markets generally have only one path for determining outcomes, so a failure on that path is a
+systemic risk. On Unrig, market outcomes are decided through three independent, decentralized paths: local
+reporting, UMA arbitration, and Community Sovereign Voting. Each path relies on a different group of participants
+and a different economic system, so the failure of any single system does not halt outcome determination. When no
+path can produce a conclusion, the system does not force a result, and position holders get their principal back in
+full.
+
+Unrig is committed to maximum decentralization: the contracts are non-upgradeable, and the rules are locked at
+deployment and cannot be modified afterward; user funds are held only by the contracts, and no one can touch them.
+
+The contracts are deployed on Ethereum mainnet at the addresses listed under [Deployments](#deployments). This
+repository contains the contracts, their tests, the [whitepaper](docs/whitepaper/whitepaper.md), the
 [audit report](audits/measure-twice-2026-12.md) and the list of [known issues](docs/known-issues.md). The
 whitepaper is the protocol's design document and the contracts implement it; code comments cite it by chapter, as
 `WP Ch.N`.
