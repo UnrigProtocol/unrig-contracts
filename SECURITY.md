@@ -29,9 +29,11 @@ USD 200,000.
 | Critical | Direct theft or permanent freezing of user or protocol funds; manipulation of a market's settlement result | 10% of the funds directly affected, with a minimum of USD 50,000 and a maximum of USD 200,000 |
 | High | Temporary freezing of funds; a market that cannot be settled; incorrect distribution of payouts or rewards | USD 10,000 – 50,000 |
 | Medium | A contract does not work as designed, without putting funds at risk | USD 2,000 – 10,000 |
-| Low | Minor issues such as a missing event or an incorrect result from a view function | USD 500 – 2,000 |
+| Low | A view function returns, or an event records, an incorrect amount in normal use, without putting funds at risk | USD 500 – 2,000 |
 
 - Severity is assessed by the Unrig team based on impact and likelihood.
+- Reports assessed as Informational are not rewarded. With the reporter's consent they are credited in
+  the known issues list.
 - Only the first complete report of an issue is rewarded. Issues with the same root cause are
   rewarded once.
 - Before a reward is paid, the researcher must pass identity verification. Rewards cannot be paid to
@@ -50,6 +52,11 @@ USD 200,000.
 - Failures of external protocols the contracts depend on, such as UMA, Chainlink, Uniswap or the Maker
   PSM, outside their documented guarantees. Attacks that manipulate the data these protocols provide to
   the contracts, such as the Uniswap TWAP price, remain in scope.
+- Differences between the code and its comments or documentation, where the code behaves as designed.
+- A revert, panic or error code that differs from the documented one, where no funds and no stored
+  state are affected.
+- Behavior that requires inputs or states that cannot occur in normal use, such as amounts near the
+  limit of the integer type.
 - Issues that affect only tests or scripts.
 - Gas optimizations and best-practice suggestions without a security impact.
 
