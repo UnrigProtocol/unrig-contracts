@@ -589,11 +589,15 @@ change the counts (a new top count clears the tie).
 ### 2.8 Voting penalties never slash principal: a wrong vote is locked for about 30 days without dividends
 
 **Behavior.** A wrong or unrevealed allowance is locked until about 30 to 31 days after the period in which the
-result falls; it earns no dividends during that time and the withheld dividends go back to the pool. No code path
+result falls; it earns no dividends during that time and the withheld dividends go back to the pool. They are not
+paid to the other stakers during those 30 periods: they are booked back into the pool when the 30 periods end and,
+one period later, released over the following 30 periods to everyone staked then, at their weights then, the
+penalized account included. An account therefore gets back, later, a part of what was withheld that matches its
+share of the staking weight at that time, and a sole staker gets back all of it. No code path
 confiscates staked principal. On governance failure revealed votes are not penalized and earn only the 1x base
 dividend, without boost. The cost of attacking the vote is therefore mainly the capital cost of holding and
-staking enough $UNRIG plus 30 days of dividends, independent of the size of the market being decided. A correct
-vote is one that matches the final majority.
+staking enough $UNRIG plus at most 30 days of dividends on the voted amount (less the part that returns as above),
+independent of the size of the market being decided. A correct vote is one that matches the final majority.
 
 **Rationale.** WP Ch.5: stakers' returns are tied to the protocol's long-term health, so incentives point to the
 correct outcome; when nobody can see how others vote, the only positive-expectation strategy is to vote for the
@@ -801,7 +805,8 @@ $UNRIG is minted and the reservation is released.
 **Behavior.** If the winning option has holders but their combined allocation weight is zero, the market is
 treated as zero winner: winners get their principal back; the protocol fee (15% of the profit pool) is taken and
 split among creator, staking pool, treasury and promoter as usual (the team takes no fee share); the profit after
-the fee goes to the treasury; no $UNRIG is minted and the reservation is released (promoters get fee shares only).
+the fee goes to the treasury; no $UNRIG is minted and the reservation is released (promoters get fee shares only,
+and none if the market's total allocation weight is zero, 2.16).
 It happens when no winning position gained weight while held: ignoring rounding, when no other option had any
 principal during each holding period; with rounding, also when the opposition was so small that every weight
 increment rounded to zero. The profit pool then consists essentially of earlier exit penalties. Rounding can also
@@ -1208,8 +1213,9 @@ imitate such lines.
 
 **Behavior.** The $UNRIG reservation for an ETH buy-in uses the lower of the Chainlink price and the Uniswap
 time-weighted price. If either source is unavailable (call fails, malformed return, non-positive price, incomplete
-round, timestamp in the future, older than the staleness limit, multiplication overflow), the price is 0: the buy
-succeeds but reserves nothing, without notice to the user. Reads forward a fixed amount of gas (300,000 to
+round, timestamp in the future, older than the staleness limit, multiplication overflow, a time-weighted tick
+outside the valid range), the price is 0: the buy succeeds but reserves nothing, without notice to the user; who
+receives less $UNRIG as a result is described in 5.3. Reads forward a fixed amount of gas (300,000 to
 Uniswap, 150,000 to Chainlink); if too little gas remains to forward it in full, the whole transaction reverts.
 Sources and parameters are fixed. External changes that could disable a source for a long time: Chainlink retiring
 or migrating the feed (readings go stale); Chainlink replacing the aggregator behind it with different gas use or
@@ -1526,7 +1532,8 @@ period origin `U0`:
 - several correct votes in the same period merge into one boost key with one countdown;
 - when several votes resolve on the same day, unstaking releases a correctly voted amount once all of the account's
   votes in that period are classified, up to 24 hours later, while the voting allowance stops counting it as in
-  use as soon as its own ballot is classified (MT-05);
+  use as soon as its own ballot is classified (MT-05); a commit that was withdrawn still counts as one of these
+  votes until the reveal phase of its market has ended and its empty ballot is classified;
 - early termination of scans is correct only because the period length is a constant 24 hours.
 
 **Rationale.** Second-precise alignment would make processing unbounded; whole-day alignment keeps catch-up
@@ -1683,15 +1690,19 @@ the net payout, or settlement releases all of it (actual minting never exceeds t
 settles, it is never released. Large, long-lived positions (including self-dealing) can hold the global allowance
 for a long time, truncating the reservations of later buyers. The same allowance is shared by every version and
 every effective minter (1.1, 6.2). For ETH markets the reservation also depends on both price sources being
-available at the moment of the buy-in (3.7).
+available at the moment of the buy-in (3.7). The amount minted at settlement is the reservations of the options
+that did not win plus those kept for exit penalties; the winning option's own reservations are released unminted.
+A buy-in whose reservation was truncated or zero therefore gets the same $UNRIG, if its option wins, as with a full
+reservation, and if its option loses, the winners of the market and the other recipients of its minting get less.
 
 **Rationale.** WP Ch.6: when the global allowance is short, new buy-ins proceed with a smaller reservation, and
 with no allowance at all they proceed without one; actual minting is never more than 10 times the profit pool.
 Exits release only the reservation matching the net payout; the part matching the penalty stays in the market.
 
-**Impact.** Buyers while the allowance is exhausted, and the traders, creators, treasury and team of those markets
-at settlement, receive less or no $UNRIG. Funds are not affected. Exits release their part and settlement releases
-everything; holdings are public (`heldOf`, `available`); settlement is permissionless and claims settle along the way.
+**Impact.** The winning traders, creator, promoters, treasury and team of a market receive less or no $UNRIG when
+buy-ins on its losing options were made while the allowance was exhausted or, in an ETH market, while a price
+source was unavailable (3.7). Funds are not affected. Exits release their part and settlement releases everything;
+holdings are public (`heldOf`, `available`); settlement is permissionless and claims settle along the way.
 
 ### 5.4 Promoter accounting requires finalizing each option (up to 254 transactions); claims are made per position key
 
@@ -1701,9 +1712,11 @@ Until all are finalized, creator and promoter fees cannot be claimed: a `claim` 
 whole, and `previewClaim` reports them as not ready. Options never bought need no finalization. A market where the
 only promoter was the buyer itself is not marked as promoted, and the creator claims in full once the result locks.
 When the creator promotes its own market, the market is marked as promoted and the creator share also waits for
-finalization. Promoters claim per (promoter, option); winners claim per promoter id on the winning option, one item
-per promoter id used. Each finalization costs constant gas regardless of the number of options; promoters with
-many items can claim in several transactions.
+finalization. The mark is set by the first buy-in that names a registered promoter other than the buyer and is
+never cleared, also when that position is fully exited, even in the same second with zero promoter weight; the
+creator then gets the full share but still has to wait for finalization. Promoters claim per (promoter, option);
+winners claim per promoter id on the winning option, one item per promoter id used. Each finalization costs
+constant gas regardless of the number of options; promoters with many items can claim in several transactions.
 
 **Rationale.** Using the closed-form integral as denominator would not equal, as an integer, the sum of promoter
 weights computed with the same rounding, so the shares could sum to more than 1 and the last claimant would be
