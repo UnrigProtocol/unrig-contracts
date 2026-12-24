@@ -766,6 +766,13 @@ Creators can also dilute promoters with unpromoted dust. In markets with promote
 claim after every bought option has been finalized once, permissionlessly (up to 254 transactions, 5.4);
 without promoters the creator claims in full directly. In zero-winner and zero-weight settlements promoters get
 only fee shares, no $UNRIG.
+If the market's total allocation weight is zero, the promoter ratio is taken as zero: promoters receive no fee
+share and the creator keeps the full 40%, even though a fee can exist. This is the case when no position in the
+market gained weight (2.18), for example when only one option was ever bought and another option wins (zero
+winner, the fee is 15% of the total pool), or when the only opposing position was bought and fully exited within
+one second (the fee is 15% of its exit penalty). It is the limit of the weight rule: against a small opposing
+position, the promoter of the larger side receives a correspondingly small share, because weight follows the risk
+borne (WP Ch.7). Reported by cezo484 through the bug bounty program in December 2026.
 
 **Rationale.** WP Ch.7: anyone can register as a promoter, without permission or fee. Allowing the creator as
 promoter changes nothing in total (30% + 10% = 40% of the fee, 7.5% + 2.5% = 10% of minting). Money only moves
@@ -781,7 +788,8 @@ the buyer is booked as no promoter, so it cannot make the creator wait for final
 pays the 15% protocol fee as usual and the remaining 85% goes to the treasury. Nothing is minted and the
 reservation is released in full, so promoters get only fee shares. As a share of the total pool: staking pool 6%,
 creator 6%, treasury 3% plus the 85%, 88% in total, team 0. With a promoter at ratio 1, the promoter gets 1.5% and
-the creator 4.5%. The bond pool is distributed as usual. The treasury has a direct interest in this outcome.
+the creator 4.5%; if the market's total allocation weight is zero, the ratio is zero and the creator gets the 6%
+(2.16). The bond pool is distributed as usual. The treasury has a direct interest in this outcome.
 
 **Rationale.** WP Ch.4: in this case the total pool, after the protocol fee, goes to the protocol treasury, no
 $UNRIG is minted and the reservation is released.
