@@ -777,6 +777,13 @@ winner, the fee is 15% of the total pool), or when the only opposing position wa
 one second (the fee is 15% of its exit penalty). It is the limit of the weight rule: against a small opposing
 position, the promoter of the larger side receives a correspondingly small share, because weight follows the risk
 borne (WP Ch.7). Reported by cezo484 through the bug bounty program in December 2026.
+The total allocation weight meant here is the weight that the contracts compute. Rounding of the accumulators can
+make it positive where the exact value is zero (2.18). Measured: with 100,000 DAI on one option through a promoter
+and an empty option winning, 1 wei added to the funded option 24 seconds before the end and 1 wei bought and
+exited on the empty option 12 seconds before the end gave the funded option one unit; the ratio was then about 1,
+and the promoter received 1,500 DAI minus 1 wei and the creator 4,500 DAI, instead of 0 and 6,000 DAI. The same
+amounts result without any rounding when a second address holds 1 wei on another option naming the same promoter
+(2.14).
 
 **Rationale.** WP Ch.7: anyone can register as a promoter, without permission or fee. Allowing the creator as
 promoter changes nothing in total (30% + 10% = 40% of the fee, 7.5% + 2.5% = 10% of minting). Money only moves
@@ -793,7 +800,8 @@ pays the 15% protocol fee as usual and the remaining 85% goes to the treasury. N
 reservation is released in full, so promoters get only fee shares. As a share of the total pool: staking pool 6%,
 creator 6%, treasury 3% plus the 85%, 88% in total, team 0. With a promoter at ratio 1, the promoter gets 1.5% and
 the creator 4.5%; if the market's total allocation weight is zero, the ratio is zero and the creator gets the 6%
-(2.16). The bond pool is distributed as usual. The treasury has a direct interest in this outcome.
+(2.16); rounding of the accumulators can make that weight positive (2.16, 2.18). The bond pool is distributed as
+usual. The treasury has a direct interest in this outcome.
 
 **Rationale.** WP Ch.4: in this case the total pool, after the protocol fee, goes to the protocol treasury, no
 $UNRIG is minted and the reservation is released.
@@ -817,6 +825,38 @@ The winners who held across that second then have a small positive weight, and t
 win: they share the profit after the fee by that weight and $UNRIG is minted as usual, instead of the profit going
 to the treasury and the reservation being released.
 
+This rounding is not limited to that case, and its units add up. The market accumulator is updated, and rounded
+down by less than one unit, at every buy-in, exit and finalization in the market that falls in a new second, on
+any option. An option's own accumulator is updated only when that option is bought, exited or finalized, with one
+rounding for the whole time since its last update. An option's accumulator can therefore end up to one unit higher
+than the whitepaper's exact value for each update of the market accumulator in between, and up to one unit lower
+for each of its own updates. A position's weight is its principal times the change of its option's accumulator
+while it is held, so each unit counts in proportion to principal.
+
+One unit is small. Against an option holding 100,000 DAI, 1 DAI on the other options makes that option's
+accumulator grow by about 1e8 units per second, and 100 wei by about 1e-8 units per second. The rounding therefore
+matters only while the principal on all other options is dust; any opposing position of real size outweighs it at
+once. In that state it can decide how the profit, the minted $UNRIG and the Early Rewards are split between winners
+of the same option, and anyone can drive it on purpose with 1-wei trades on another option, one per block. Measured
+with the deployed layout:
+
+- Two winners with 100,000 DAI each on the same option, a few million wei on the other option, and a profit pool
+  from an exit penalty paid within one second. Exact weights give each winner about 50%. With 100 one-wei buys on
+  the other option, 12 seconds apart, before the second winner entered, the first received 90.98% and the second
+  9.01%. With a third party holding 1 DAI on the other option from the second winner's entry on, they received
+  50.00% and 49.99%.
+- 10,000 DAI held on the winning option for 28 days against 100 wei, then 990,000 DAI bought on it one hour before
+  the end. Exact weights give the early holder almost all of the profit. The late buyer received 96.11% with no
+  further trades (one unit at finalization) and 98.99% with 299 one-wei buys on the other option.
+
+The same shifts result without any rounding from a small position held for a positive time (2.14). In the first
+example, 1 DAI held on the other option before the second winner entered, and then exited at a penalty of 1 DAI,
+gave the first winner 99.99%. In the second, 1 DAI held on the other option for the last hour gave the late buyer
+98.99%.
+
+A rounding unit can also make a market's total allocation weight positive where the exact value is zero, which
+changes the promoter ratio (2.16).
+
 **Rationale.** $UNRIG goes to winners only, and the traders' 70% is split by allocation weight (WP Ch.6); with zero
 total weight nobody can receive it, so nothing is minted and the reservation is released (WP Ch.4, Ch.6). Winners'
 principal is returned before any fee (WP Ch.2). The alternative, splitting by principal among remaining winners,
@@ -826,7 +866,11 @@ that has already passed.
 **Impact.** Winners in such markets get principal only; the treasury takes the profit. The trigger is narrow and
 the amounts come only from penalties. In the reverse case above, the winners who held across that second take the
 profit instead of the treasury; under the whitepaper, any opposing position held for a positive time, even 1 wei
-for one second, gives the same kind of settlement (2.14).
+for one second, gives the same kind of settlement (2.14). Where the principal on all other options is dust, the
+shares of winners of the same option, and the promoter ratio, can differ from the exact whitepaper values by any
+proportion, in favor of the larger principal held across the rounded updates. That the units add up over updates,
+and what this does between winners and to the promoter ratio, was reported through the bug bounty program in
+December 2026 by Sauqi Riyadi, Yoiioy and Rifqi Haikal (kudaliar).
 
 ### 2.19 Void economics: the creator's address always loses its bond and the fee
 
@@ -1666,19 +1710,24 @@ are rounded down, so the amount actually minted is 0 to 3 wei lower; `Token.mint
 the whitepaper's promise that entitlements stay claimable (WP Ch.2) is kept. Adding a sweep entry, a remainder
 ledger and a role for these per-item remainders (a market's total grows with its number of claim items), plus extra
 gas for every claim item, is not worth it.
-In the markets, rounding only toward paying less means nobody exceeds the exact share and entitlements do not
-depend on claim order. On the staking side the remainder of each division among stakers is carried forward and
-divided again at the weights in force at that time, so a single account can receive a dust amount more than its
-exact share (from this carry-over, at most about 5e7 wei in tests, i.e. 5e-11 DAI or WETH); the total paid never
-exceeds what was credited. Market pools are derived from the ledger, not from contract balances, so outside
-balances cannot make a market pool pay more; a sweep would need a configurable destination, a new mechanism and a
-new privilege. The staking pool, by contrast, distributes whatever its balance holds beyond outstanding
-entitlements, so anyone can add to the dividends; this cannot make it pay more than its balance.
+In the markets, every payout item is rounded down from the weights that the contracts have computed, so nobody
+receives more than the share that those weights give, and entitlements do not depend on claim order. The weights
+themselves come from accumulators that are rounded at every update; where the principal on the other options is
+dust, they can differ from the whitepaper's exact weights by any proportion (2.18). On the staking side the
+remainder of each division among stakers is carried forward and divided again at the weights in force at that
+time, so a single account can receive a dust amount more than its exact share (from this carry-over, at most
+about 5e7 wei in tests, i.e. 5e-11 DAI or WETH); the total paid never exceeds what was credited. Market pools are
+derived from the ledger, not from contract balances, so outside balances cannot make a market pool pay more; a
+sweep would need a configurable destination, a new mechanism and a new privilege. The staking pool, by contrast,
+distributes whatever its balance holds beyond outstanding entitlements, so anyone can add to the dividends; this
+cannot make it pay more than its balance.
 
-**Impact.** In the markets, each item pays less than one smallest unit short (the creator's promoter deduction a
-few units); remainders and tokens sent by mistake to the contracts above stay there forever; DAI or WETH sent by
-mistake to `StakeLedger` goes to stakers; $UNRIG sent to the fund can only be returned by its operator. Each
-market's three pools have cumulative payout caps; the staking side checks that payouts do not exceed credits.
+**Impact.** In the markets, each item pays less than one smallest unit short of the share that the computed
+weights give (the creator's promoter deduction a few units); how computed weights can differ from exact weights
+is described in 2.18; remainders and tokens sent by mistake to the contracts above stay there forever; DAI or
+WETH sent by mistake to `StakeLedger` goes to stakers; $UNRIG sent to the fund can only be returned by its
+operator. Each market's three pools have cumulative payout caps; the staking side checks that payouts do not
+exceed credits.
 
 ### 5.3 $UNRIG reservations are a global, first-come resource held for the life of a market
 
