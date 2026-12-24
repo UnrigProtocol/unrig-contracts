@@ -2058,6 +2058,7 @@ the location in `src/` (file and line), the words concerned and what the code do
   In these outcomes `positionClaimedOf` stays false for keys with a non-zero promoter id, so
   `LensMarkets.positionsByKeys` shows them as unclaimed; a `POSITION` item with `b` set to such an id is reported
   as `NOTHING_OWED`, not `ALREADY_CLAIMED`, and a claim of only such items reverts with `NothingToClaim`.
+  The `positionsByKeys` case was also reported by pro746 through the bug bounty program in December 2026.
 - `ISettlement.sol:73-74` (`claim`): "an item that is not locked ... reverts ItemNotClaimable". For a market in
   governance failure, which is not locked, `claim` settles the market if needed and pays what is owed; apart from
   incomplete finalization, `ItemNotClaimable` is raised only while the market is open or resolving.
@@ -2161,7 +2162,7 @@ Events whose NatSpec says less than an indexer needs:
   changes by 99 times their difference; `previewBoost` reports a key's boost as 99 × min(correct amount, stake −
   mis-voted amount) and the rest of 99 × min(correct amount, stake) as clipped (O-1). Indexers that follow boosts
   from this event multiply its values by 99. The event is also emitted for a classified key whose boost window has
-  not started yet.
+  not started yet. Reported by pro746 through the bug bounty program in December 2026.
 - `BoughtIn.promoter` (`IMarkets.sol:366-367`): the zero address even when the promoter is the buyer (5.15).
 - `BallotClassified.state` (`IStaking.sol:205`): state 3 is also emitted for a ballot that was not revealed,
   including in a market that ended in governance failure, where revealed ballots get state 4.
