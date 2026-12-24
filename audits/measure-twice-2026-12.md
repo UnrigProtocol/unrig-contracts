@@ -146,11 +146,11 @@ trigger the condition and what it requires.
 
 - **What.** The tail of the global staking ledger is brought up to date in one transaction and cannot be split
   across several. If no staking-side transaction happens for a very long time while dividend records keep being
-  written, the work to catch up grows by about 7,500 gas per idle day. After about 2,200 days (about six years) it
-  no longer fits in one transaction.
+  written, the work to catch up grows by about 7,500 gas per idle day at first and by about 11,000 near the limit.
+  After about 1,800 days (about five years) it no longer fits in one transaction.
 - **Effect past that point.** Every entry that first synchronises the global ledger reverts: stake, unstake of
   principal, reward claims, ballot classification and Sovereign Voting commits.
-- **Condition.** No staking-side transaction on the whole network for about six years. `inject` is permissionless,
+- **Condition.** No staking-side transaction on the whole network for about five years. `inject` is permissionless,
   so anyone can create one dividend record per day with 1 wei; an attacker cannot speed this up (several injections
   in a day make one record) and cannot stop anyone else from resetting it.
 - **Mitigation.** Before the limit is reached, any account can bring the ledger up to date with one call to
@@ -174,8 +174,8 @@ trigger the condition and what it requires.
   dust and calls `inject`. No way to profit was found.
 - **Mitigation.** Period boundaries are `u0 + k * 86400`. Mainnet block timestamps are congruent to 11 modulo 12.
   With `u0` a multiple of 12, no mainnet block can carry a boundary timestamp. This still holds if the slot time
-  becomes 6, 4, 3 or 2 seconds, but not at 1 second, and only on Ethereum mainnet. The contracts do not check `u0`
-  modulo 12; the script used for the mainnet deployment does, and the mainnet deployment satisfies it.
+  becomes 6, 4, 3 or 2 seconds, but not at 1 second, and only on Ethereum mainnet. Neither the contracts nor the
+  deployment verifier checks `u0` modulo 12; the deployed `u0` is 0, a multiple of 12.
 - **Verification.** A test settles in the window-end second and observes the over-credit; settling one second
   later removes it.
 
@@ -210,19 +210,26 @@ trigger the condition and what it requires.
 **Observation.**
 
 Boost that is clipped by the cap is re-injected when the account stakes or unstakes or raises a vote commit, or,
-after its windows end, when anyone settles it; it is distributed again from the next period boundary. While windows
-are open, most of it goes to accounts with boost, so the account choosing the moment can shift part of the
-dividends from stakers without boost to accounts with boost. The amount is bounded by what the account had clipped,
-principal is never touched and the total is conserved. Randomised tests (401 scenarios) further showed that
-unstaking in order to trigger re-injection never pays more than not unstaking, and that a staker without boost never
-receives less than if the clipped account had not unstaked.
+after the windows of all the keys it has voted under end (including keys whose ballots were withdrawn), when anyone
+settles it; it is distributed again from the next period boundary. While windows are open, most of it goes to
+accounts with boost, so the account choosing the moment can shift part of the dividends from stakers without boost
+to accounts with boost. The re-injected amount is bounded by what the account had clipped, principal is never
+touched and the total is conserved. In randomised tests (401 scenarios) and targeted tests, an account acting alone
+did not receive more by unstaking an amount that creates the clip and then triggering re-injection than by not
+unstaking. An account whose boost is already clipped can receive more by triggering re-injection while its windows
+are open (staking or unstaking 1 wei is enough) than by leaving it until they end, and stakers without boost then
+receive less.
+Together with a second account of the same person that holds an unused boost, and a boost that the person holds
+while the re-injected amount is distributed, the person can receive more, and a staker without boost less, than if
+the clipped account had not unstaked.
 The whitepaper does not describe this behaviour, so it is documented in the known-issues list.
 
 ## 5. Trust assumptions
 
 - **The token owner can register a new minter.** A registration takes effect after 168 hours. An effective minter
-  can mint outside market settlement, up to the remaining market-mint allowance (42.5 billion in total). This is an
-  administrative operation described in the whitepaper. Registrations are public, with events; a pending
+  can mint outside market settlement, up to the remaining market-mint allowance (42.5 billion in total), and can
+  account Early Rewards without a market mint, up to the part of their 5 billion allowance not yet accounted. This
+  is an administrative operation described in the whitepaper. Registrations are public, with events; a pending
   registration can be revoked, but only the most recent one.
 - **The owners have three entry points in total:** `Admin.setNewMarketsStopped`, `UnrigMintLedger.registerMinter`
   and `revokePendingMinter`. Owner, treasury, team and the Ecosystem Fund operator are immutable. The contracts are
