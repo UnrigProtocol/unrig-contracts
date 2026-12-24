@@ -1173,9 +1173,9 @@ therefore set by the creator's text (its length and the number of options), the 
 a user's gas does not depend on quantities outside the user's control. Measured on a mainnet fork with the deployed
 contracts and UMA's Optimistic Oracle V3, a request costs about 0.5 million gas for two options and a 100-byte
 description, about 0.8 million for a 20,000-byte description and about 0.95 million for the longest description
-that can be created (about 29 KB); with 254 options it costs about 2.1 to 2.2 million (about 6,200 gas per option).
-The largest request measured is about 2.2 million gas, within the design target of at most 12.5 million. The
-quality of UMA's decision depends on how voters read the text and the Void terms.
+that can be created (about 29 KB); with 254 options it costs about 2.0 to 2.25 million (about 6,200 gas per
+option). The largest request measured is about 2.25 million gas, within the design target of at most 12.5 million.
+The quality of UMA's decision depends on how voters read the text and the Void terms.
 
 **Rationale.** With the full text in the assertion, UMA voters need not look elsewhere; with only a hash, if such
 assertions were systematically resolved false, every assertion would become a positive-expectation target for
