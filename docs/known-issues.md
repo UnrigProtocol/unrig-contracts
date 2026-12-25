@@ -880,7 +880,7 @@ they received 409.98 DAI and 414.86 DAI of the profit. With 58 buys of a few wei
 total), one every 1,500 seconds from the block after the second entered, they received about 824.8 DAI and
 nothing. With the same buys, and 1e12 wei bought on the other option by the second winner in the last block
 before the end, they received 5.90 DAI and 818.95 DAI. This case was reported through the bug bounty program in
-December 2026.
+December 2026 by dontfadegibran (@dontfadegibran on X).
 
 A rounding unit can also make a market's total allocation weight positive where the exact value is zero, which
 changes the promoter ratio (2.16).
@@ -890,8 +890,8 @@ the remaining position keeps its exact pro-rata weight rounded up to the next un
 had before the exit. Measured: two 1-wei positions on the winning option with a weight of one unit each, one of
 which bought a second wei after the accumulator had moved and then exited 1 wei. Exact weights after that exit
 are half a unit and one unit, one third and two thirds of the profit; the contracts kept one unit each, and each
-position was paid half, the same amounts as when the second buy and the exit are not made. This was reported
-through the bug bounty program in December 2026.
+position was paid half, the same amounts as when the second buy and the exit are not made. The reporter credited
+as Chisiki! reported this through the bug bounty program in December 2026.
 
 **Rationale.** $UNRIG goes to winners only, and the traders' 70% is split by allocation weight (WP Ch.6); with zero
 total weight nobody can receive it, so nothing is minted and the reservation is released (WP Ch.4, Ch.6). Winners'
