@@ -870,6 +870,18 @@ example, 1 DAI held on the other option before the second winner entered, and th
 gave the first winner 99.99%. In the second, 1 DAI held on the other option for the last hour gave the late buyer
 98.99%.
 
+The rounding also works downward, and that can be driven on purpose as well. An option's accumulator is updated
+when that option is bought, and where the exact increment since its last update is below one unit, the update
+adds either nothing or one unit, depending on the amounts. Buys of a few wei of an option, sized and timed so
+that each update adds nothing, keep every position on that option from gaining weight, while weight gained
+before stays. Measured: 1,000 wei on the other option and a profit pool from an earlier exit penalty; one winner
+entered with 10 DAI and a second, 600 seconds later, with 1,390 DAI on the same option. With no further trades
+they received 409.98 DAI and 414.86 DAI of the profit. With 58 buys of a few wei by the first winner (804 wei in
+total), one every 1,500 seconds from the block after the second entered, they received about 824.8 DAI and
+nothing. With the same buys, and 1e12 wei bought on the other option by the second winner in the last block
+before the end, they received 5.90 DAI and 818.95 DAI. This case was reported through the bug bounty program in
+December 2026.
+
 A rounding unit can also make a market's total allocation weight positive where the exact value is zero, which
 changes the promoter ratio (2.16).
 
@@ -892,7 +904,8 @@ the amounts come only from penalties. In the reverse case above, the winners who
 profit instead of the treasury; under the whitepaper, any opposing position held for a positive time, even 1 wei
 for one second, gives the same kind of settlement (2.14). Where the principal on all other options is dust, the
 shares of winners of the same option, and the promoter ratio, can differ from the exact whitepaper values by any
-proportion, in favor of the larger principal held across the rounded updates. That the units add up over updates,
+proportion, in favor of the larger principal held across the rounded updates or, where an option's own updates
+are made to add nothing, in favor of the weight gained before them. That the units add up over updates,
 and what this does between winners and to the promoter ratio, was reported through the bug bounty program in
 December 2026 by Sauqi Riyadi, Yoiioy, Rifqi Haikal (kudaliar), Zack and Dodik Wirahadi.
 
