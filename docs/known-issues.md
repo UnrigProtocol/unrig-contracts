@@ -397,7 +397,11 @@ fund's unused allowance; `Swept` records asset, recipient and amount.
 **Behavior.** `EarlyRewards.allocate` and `credit` require only that the caller is a registered and effective
 minter in the token registry, not specifically the first version's `MarketsSplit`. `allocate` computes the amount
 from the `participantMint` and `totalMint` passed in and uses `Token.minted()` only to locate the phase; it does
-not check that the numbers correspond to a real mint. `credit` assigns the caller's holding to any user, up to
+not check that the numbers correspond to a real mint. The phase is located by subtracting the `totalMint` passed
+in from `Token.minted()`, so this also holds after the 1 billion line has been crossed: a minter that passes a
+`totalMint` larger than everything minted so far is accounted as at the start of the early phase (the statement in
+5.16 that later markets get 0 describes settlements by `MarketsSplit`, which passes the real figures). `credit`
+assigns the caller's holding to any user, up to
 what the caller holds. A new version's minter therefore decides by its own code whom to credit and how much;
 `EarlyRewards` enforces only the 5 billion cap and the unlock rules. The genesis minter is effective from
 deployment.
@@ -446,10 +450,22 @@ E+108h, closing challenges revert `NoReportBeforeClosingChallenge`. If the creat
 did, the creator's 100 stays in the pool for the winners. If nobody reports in the first 108 hours, no option has
 a bond share and the creator's 100 goes to the treasury (also forfeited on governance failure, see 2.4).
 
+A share costs 100 whatever is known when it is bought. While a UMA assertion is pending on an option other than
+the published result, shares on that option can still be bought during the closing challenge. The deployed
+liveness is 12 hours, so an assertion made in the 12 hours before E+108h passes its liveness, if undisputed,
+during the closing challenge; from then on its result is certain, but it takes effect only when someone delivers
+it (4.2). A share bought in between carries no outcome risk, and delivery and the claim are permissionless, so
+one transaction can buy shares, deliver the result and claim, with borrowed funds. With W winning shares and
+other bonds of L in the pool, k such shares gain k × L ÷ (W + k) in total, at the expense of the earlier winning
+shares. Measured with the deployed layout and a test oracle: with one earlier winning share and 300 of other
+bonds, that share received 400 without a late entry, 250 after one late share (which gained 150) and 115 after 19
+late shares (which gained 285 together). This case was reported through the bug bounty program in December 2026.
+
 **Rationale.** WP Ch.4: whatever stage they enter at, those on the correct side share equally per share; it also
 specifies where bonds go when the creator does not report, when everyone reported wrongly and when nobody reported.
 
-**Impact.** Early correct reporters and challengers are diluted by later ones; the creator loses the 100 to the
+**Impact.** Early correct reporters and challengers are diluted by later ones, including by shares bought once
+the result was certain; the creator loses the 100 to the
 winners when not reporting; the treasury takes the whole pool when everyone was wrong or nobody reported. Each
 share is a real 100 payment.
 
@@ -857,6 +873,14 @@ gave the first winner 99.99%. In the second, 1 DAI held on the other option for 
 A rounding unit can also make a market's total allocation weight positive where the exact value is zero, which
 changes the promoter ratio (2.16).
 
+A partial exit rounds within the same unit. The weight that is frozen with the exited part is rounded down, so
+the remaining position keeps its exact pro-rata weight rounded up to the next unit; it never keeps more than it
+had before the exit. Measured: two 1-wei positions on the winning option with a weight of one unit each, one of
+which bought a second wei after the accumulator had moved and then exited 1 wei. Exact weights after that exit
+are half a unit and one unit, one third and two thirds of the profit; the contracts kept one unit each, and each
+position was paid half, the same amounts as when the second buy and the exit are not made. This was reported
+through the bug bounty program in December 2026.
+
 **Rationale.** $UNRIG goes to winners only, and the traders' 70% is split by allocation weight (WP Ch.6); with zero
 total weight nobody can receive it, so nothing is minted and the reservation is released (WP Ch.4, Ch.6). Winners'
 principal is returned before any fee (WP Ch.2). The alternative, splitting by principal among remaining winners,
@@ -870,7 +894,7 @@ for one second, gives the same kind of settlement (2.14). Where the principal on
 shares of winners of the same option, and the promoter ratio, can differ from the exact whitepaper values by any
 proportion, in favor of the larger principal held across the rounded updates. That the units add up over updates,
 and what this does between winners and to the promoter ratio, was reported through the bug bounty program in
-December 2026 by Sauqi Riyadi, Yoiioy and Rifqi Haikal (kudaliar).
+December 2026 by Sauqi Riyadi, Yoiioy, Rifqi Haikal (kudaliar), Zack and Dodik Wirahadi.
 
 ### 2.19 Void economics: the creator's address always loses its bond and the fee
 
@@ -1479,6 +1503,11 @@ later ones (example: 990 against 10, ten exits of 99 each; the first pays 1.05%,
 producer decides the order. Rushes to enter or exit when news breaks before `endTime` are exposed to ordering in
 the same way. Overpaid penalties go to the penalty pool and follow the final result.
 
+A buy-in names its market only by id. Ids are assigned in the order in which creation transactions are included,
+and any address can create a market with the same text, options and times as another, also by copying a creation
+transaction that is still pending; that market has its own id and its own creator. A buy-in prepared for an id
+before the creation is included can therefore execute in another creator's market with the same text.
+
 **Rationale.** WP Ch.1 fixes penalty pricing at "this moment". An optional floor on the exit side lets the user
 reject a changed price without changing the formula. On the buy side the time increment within a block is zero and
 the entry reading locked at entry cannot be changed by others, so a floor would have nothing to protect there. The
@@ -1713,7 +1742,9 @@ gas for every claim item, is not worth it.
 In the markets, every payout item is rounded down from the weights that the contracts have computed, so nobody
 receives more than the share that those weights give, and entitlements do not depend on claim order. The weights
 themselves come from accumulators that are rounded at every update; where the principal on the other options is
-dust, they can differ from the whitepaper's exact weights by any proportion (2.18). On the staking side the
+dust, they can differ from the whitepaper's exact weights by any proportion (2.18). A partial exit also rounds:
+the weight that leaves with the exited part is rounded down, so the remaining position keeps up to one unit more
+than its exact pro-rata weight, and never more than it had (2.18). On the staking side the
 remainder of each division among stakers is carried forward and divided again at the weights in force at that
 time, so a single account can receive a dust amount more than its exact share (from this carry-over, at most
 about 5e7 wei in tests, i.e. 5e-11 DAI or WETH); the total paid never exceeds what was credited. Market pools are
@@ -2081,11 +2112,18 @@ option, promoter id). Exits require the caller to supply (option, promoter id) a
 unregistered promoters and the buyer as its own promoter are recorded as the zero address, i.e. id 0; a creator
 acting as promoter is recorded with its address) and exit events (which carry the id).
 
+Buy-ins under the same key are merged into one principal and one sum of entry snapshots. A partial exit removes
+principal and accrued weight pro rata across them, whichever buy-in the user means to exit: after an early and a
+late buy-in under one key, exiting the late amount also removes part of the weight that the early buy-in had
+accrued. Buying the later amount under another promoter id or from another address keeps the two apart. The
+whitepaper describes one entry snapshot per entry and does not say which entry a partial exit removes.
+
 **Rationale.** Maintaining the list would cost about 22,000 gas per new key; lists come from events and amounts from
 state. Without an indexer, users can still fill in what they bought from their own records.
 
 **Impact.** Users who rely on a front end or indexer. A missed key stays claimable forever: events are complete,
-amounts can be read per key from state, and claims have no deadline.
+amounts can be read per key from state, and claims have no deadline. A user who adds to a position and later exits
+part of it keeps less weight than the early buy-in alone had accrued.
 
 ### 5.16 Early Rewards booking and rounding: rounded down per claim, only the part below the line counts, truncated at the 5 billion cap
 
