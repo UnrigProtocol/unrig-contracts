@@ -751,7 +751,7 @@ Early Rewards, about 50F more (capped at 5 billion, unlocked over 12 months afte
 used repeatedly in one market: exiting the losing side in full and buying it again leaves each exit penalty
 (F × ln 2 when both sides hold F) in the profit pool together with its reservation (5.3), so the minting grows
 with the number of rounds at about the same fee cost per token, and nothing limits the rounds other than the
-shared caps. $UNRIG is also voting power
+shared caps (reported through the bug bounty program in December 2026 by oni). $UNRIG is also voting power
 in Community Sovereign Voting. Promoter registration is free and permissionless; a buyer's own address as promoter
 counts as no promoter, but a second wallet registered as promoter is not stopped. A creator who uses its own
 address as promoter is accounted normally: shares only move between the creator's two addresses, the creator's
@@ -1280,7 +1280,7 @@ mention them; they are read with `brief(mid)` for the market id that the asserti
 refers to its own expiry without stating a time, or states a time that differs from `endTime`, the text in the
 assertion alone does not give the time that decides the answer, and two markets with the same text and different
 `endTime` produce assertions that differ only in the market id. This was reported through the bug bounty program
-in December 2026.
+in December 2026 by koyop.
 
 **Rationale.** With the full text in the assertion, UMA voters need not look elsewhere; with only a hash, if such
 assertions were systematically resolved false, every assertion would become a positive-expectation target for
