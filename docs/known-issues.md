@@ -747,7 +747,11 @@ real capital dilutes the dust immediately.
 cost is about 0.09F in protocol fees (0.06F to the staking pool, 0.03F to the treasury; the team takes no fee
 share) plus the 50 creation fee, the 100 bond is recovered, and about 8F newly minted $UNRIG are received (traders
 70% plus creator 10%, if the global allowance suffices). During the early phase each of these 8F also accrues 6.25
-Early Rewards, about 50F more (capped at 5 billion, unlocked over 12 months afterward). $UNRIG is also voting power
+Early Rewards, about 50F more (capped at 5 billion, unlocked over 12 months afterward). The same capital can be
+used repeatedly in one market: exiting the losing side in full and buying it again leaves each exit penalty
+(F × ln 2 when both sides hold F) in the profit pool together with its reservation (5.3), so the minting grows
+with the number of rounds at about the same fee cost per token, and nothing limits the rounds other than the
+shared caps. $UNRIG is also voting power
 in Community Sovereign Voting. Promoter registration is free and permissionless; a buyer's own address as promoter
 counts as no promoter, but a second wallet registered as promoter is not stopped. A creator who uses its own
 address as promoter is accounted normally: shares only move between the creator's two addresses, the creator's
@@ -1271,6 +1275,13 @@ that can be created (about 29 KB); with 254 options it costs about 2.0 to 2.25 m
 option). The largest request measured is about 2.25 million gas, within the design target of at most 12.5 million.
 The quality of UMA's decision depends on how voters read the text and the Void terms.
 
+The assertion does not state the market's opening time or `endTime`, and its notice on verifying the text does not
+mention them; they are read with `brief(mid)` for the market id that the assertion gives. For a market whose text
+refers to its own expiry without stating a time, or states a time that differs from `endTime`, the text in the
+assertion alone does not give the time that decides the answer, and two markets with the same text and different
+`endTime` produce assertions that differ only in the market id. This was reported through the bug bounty program
+in December 2026.
+
 **Rationale.** With the full text in the assertion, UMA voters need not look elsewhere; with only a hash, if such
 assertions were systematically resolved false, every assertion would become a positive-expectation target for
 disputers. Because the creator writes the text and the assertion must carry it, this is the one exception.
@@ -1519,7 +1530,10 @@ the same way. Overpaid penalties go to the penalty pool and follow the final res
 A buy-in names its market only by id. Ids are assigned in the order in which creation transactions are included,
 and any address can create a market with the same text, options and times as another, also by copying a creation
 transaction that is still pending; that market has its own id and its own creator. A buy-in prepared for an id
-before the creation is included can therefore execute in another creator's market with the same text.
+before the creation is included can therefore execute in another creator's market with the same text. Its volume
+then counts for that market, whose creator receives the creator's fee share and minting share for it; the first
+creator's own market receives nothing from that buy-in. A sender who reads the id from the creation receipt, or a
+contract that creates and buys in one transaction with the id that `createMarket` returns, is not exposed.
 
 **Rationale.** WP Ch.1 fixes penalty pricing at "this moment". An optional floor on the exit side lets the user
 reject a changed price without changing the formula. On the buy side the time increment within a block is zero and
