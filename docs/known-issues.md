@@ -1247,6 +1247,16 @@ emits an event for unknown assertions). Whether the identifier is whitelisted ca
 the time of the pre-release mainnet-fork check, `ASSERT_TRUTH2` was whitelisted and OOv3's default `ASSERT_TRUTH`
 was not.
 
+OOv3 keeps its own record of the identifiers it has accepted, and that record changes only when someone calls
+OOv3's `syncUmaParams`. If UMA governance removes the identifier from the whitelist, OOv3 therefore goes on
+accepting assertions with it until that call is made, while the DVM refuses the request that a dispute needs, so
+`disputeAssertion` reverts. An assertion that is pending at the removal, or that is made after it and before that
+call, cannot be disputed and is settled as true after liveness; this protocol then applies it like any other UMA
+result (3.2). Once `syncUmaParams` has been called for the identifier, new requests revert. Measured on a mainnet
+fork against UMA's contracts in December 2026, with the whitelist's owner removing `ASSERT_TRUTH2`: an assertion
+made before the removal and one made after it could not be disputed ("Unsupported identifier") and both settled as
+true after 12 hours; after `syncUmaParams`, a new assertion reverted.
+
 **Rationale.** WP Ch.4: the requester posts an arbitration bond as UMA requires, returned if correct and forfeited
 if overturned, and the funds never pass through Unrig's pools. The bond is UMA's current minimum and cannot be
 overpaid. A reverting callback would lock the bond on UMA's side and make a wrong assertion impossible to dispute,
@@ -1255,9 +1265,11 @@ one, too little gas could be swallowed as "delivered" and a result could be lost
 
 **Impact.** UMA requesters pay ETH at the current minimum and get WETH back. If UMA governance removes WETH or the
 identifier, the UMA path of the version stops working for all markets, which then rely on local reporting or the
-vote. Local reporting and the vote do not depend on UMA; front ends can read the minimum bond; settlement on OOv3
-cannot be blocked by this protocol. At deployment the minimum bond must be above zero and the identifier
-whitelisted (checked once).
+vote. For the identifier this holds only from the `syncUmaParams` call described above: until then, and for
+assertions already pending, a wrong assertion in a market that is not yet locked cannot be disputed and locks it
+(3.2); markets already locked are not affected. Local reporting and the vote do not depend on UMA; front ends can
+read the minimum bond; settlement on OOv3 cannot be blocked by this protocol. At deployment the minimum bond must
+be above zero and the identifier whitelisted (checked once).
 
 ### 3.6 UMA assertions include the full market text: request gas grows with text length
 
