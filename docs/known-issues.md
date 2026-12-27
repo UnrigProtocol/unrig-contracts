@@ -1257,6 +1257,15 @@ fork against UMA's contracts in December 2026, with the whitelist's owner removi
 made before the removal and one made after it could not be disputed ("Unsupported identifier") and both settled as
 true after 12 hours; after `syncUmaParams`, a new assertion reverted.
 
+The same record holds the DVM's address, the bond currency's whitelist status and its final fee, and the same
+measurement gave the following. After UMA's voting contract was marked as migrated, disputes reverted ("Contract
+migrated") for a pending assertion and for a new one, and the pending assertion settled as true after 12 hours;
+once UMA's Finder pointed at a new voting contract and `syncUmaParams` had been called, the pending assertion
+could be disputed again. After WETH was removed from the collateral whitelist, assertions were still accepted and
+could be disputed until `syncUmaParams` was called; from then on requests reverted ("Unsupported currency") while
+the minimum bond still read above zero. After a change of the final fee, the minimum bond that OOv3 reports, which
+is what the adapter reads, changed only at that call.
+
 **Rationale.** WP Ch.4: the requester posts an arbitration bond as UMA requires, returned if correct and forfeited
 if overturned, and the funds never pass through Unrig's pools. The bond is UMA's current minimum and cannot be
 overpaid. A reverting callback would lock the bond on UMA's side and make a wrong assertion impossible to dispute,
@@ -1267,9 +1276,10 @@ one, too little gas could be swallowed as "delivered" and a result could be lost
 identifier, the UMA path of the version stops working for all markets, which then rely on local reporting or the
 vote. For the identifier this holds only from the `syncUmaParams` call described above: until then, and for
 assertions already pending, a wrong assertion in a market that is not yet locked cannot be disputed and locks it
-(3.2); markets already locked are not affected. Local reporting and the vote do not depend on UMA; front ends can
-read the minimum bond; settlement on OOv3 cannot be blocked by this protocol. At deployment the minimum bond must
-be above zero and the identifier whitelisted (checked once).
+(3.2); markets already locked are not affected. The same holds while UMA's voting contract is migrated and OOv3's
+record has not been refreshed, except that a pending assertion can be disputed again once it has. Local reporting
+and the vote do not depend on UMA; front ends can read the minimum bond; settlement on OOv3 cannot be blocked by
+this protocol. At deployment the minimum bond must be above zero and the identifier whitelisted (checked once).
 
 ### 3.6 UMA assertions include the full market text: request gas grows with text length
 
@@ -2120,7 +2130,10 @@ hard cap is 5e28). `SovereignVoting` vote counts, commit amounts and per-period 
 shares in the settlement record (traders, creator, promoter) are 96 bits; each market's Early Rewards amount,
 $UNRIG credited and paid are 96 bits each. Cumulative totals in `EarlyRewards` and the Ecosystem Fund are 128 bits.
 The minter ledger's minted and total held are 128 bits, a single minter's holding 184 bits. At most 30 boost keys
-are active at once, for a multiplier of at most 2,971.
+are active at once, for a multiplier of at most 2,971. The contracts that keep time (resolution, the vote, the
+staking ledgers, the minter ledger and Early Rewards) read the block time into 40 bits without a check; their
+behavior from 2^40 seconds on (about the year 36,800) has not been analyzed beyond the case in 4.8, and the
+version is not expected to work then.
 
 **Rationale.** Widths follow supply or economic cost. The limit of 30 boost keys is the limit of whole-day buckets,
 not of correct votes, from which the multiplier bound 1 + 99 × 30 follows.
