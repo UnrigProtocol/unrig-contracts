@@ -1678,7 +1678,9 @@ does not work as described for a market whose `endTime` lies within 168 hours of
 36,800). Measured with `endTime` = 2^40 − 5: a creator report in the block at `endTime` locks in the same second
 and cannot be challenged; with no report in that block, reports revert from the next block (past 2^40), and 200
 hours later the market is still unresolved and cannot be settled. Before `endTime` such a market is open like any
-other and positions can be exited.
+other and positions can be exited. An `endTime` above 2^40 − 1 cannot be passed (the creation call reverts). For
+the markets described in this paragraph the timeline of WP Ch.4, including the 12-hour verification window, is not
+followed.
 
 **Rationale.** Buy-in close, exit close and event expiry are the same moment; requiring `endTime` after opening
 guarantees a trading period. The whitepaper sets no duration limit, so none is imposed. WP Ch.1 handles late money
