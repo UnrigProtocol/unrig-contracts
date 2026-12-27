@@ -1535,6 +1535,11 @@ then counts for that market, whose creator receives the creator's fee share and 
 creator's own market receives nothing from that buy-in. A sender who reads the id from the creation receipt, or a
 contract that creates and buys in one transaction with the id that `createMarket` returns, is not exposed.
 
+The market that takes the id need not be a copy. Its text, the order of its options and its times can differ, and
+the buy-in then holds the option with the index it names in that market, under that market's times and result.
+If that market's `endTime` falls shortly after the buy-in is included (4.8), the position cannot be exited, and
+it is paid or lost by that market's result, which its creator is the first to report (2.1).
+
 **Rationale.** WP Ch.1 fixes penalty pricing at "this moment". An optional floor on the exit side lets the user
 reject a changed price without changing the formula. On the buy side the time increment within a block is zero and
 the entry reading locked at entry cannot be changed by others, so a floor would have nothing to protect there. The
@@ -1544,7 +1549,8 @@ path independence for one person splitting an exit, not equal cost for different
 block; removing the difference would require changing the formula.
 
 **Impact.** Early exiters, especially with `minNet` 0, and later exiters in the same block. Front ends set
-`minNet` to the quoted net payout by default; penalties round up, so splitting does not pay.
+`minNet` to the quoted net payout by default; penalties round up, so splitting does not pay. A buy-in sent for an
+id before that market exists can lose its principal in whatever market takes the id.
 
 ### 4.4 Local reporting is first come, first served: racing for the report at hour 12, colliding challenges and copied reports
 
