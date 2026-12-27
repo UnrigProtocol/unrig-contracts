@@ -1673,6 +1673,13 @@ vote may finish before the result exists; if it is after the event, buy-ins stay
 From `endTime` buy-ins and exits close and the creator can report. A market can last decades, with the 100 bond
 and all buy-ins locked until resolution (the 50 fee goes to the treasury at creation).
 
+`Outcome` and `SovereignVoting` read the clock as a 40-bit value and store deadlines in 40 bits, so the timeline
+does not work as described for a market whose `endTime` lies within 168 hours of 2^40 seconds (about the year
+36,800). Measured with `endTime` = 2^40 − 5: a creator report in the block at `endTime` locks in the same second
+and cannot be challenged; with no report in that block, reports revert from the next block (past 2^40), and 200
+hours later the market is still unresolved and cannot be settled. Before `endTime` such a market is open like any
+other and positions can be exited.
+
 **Rationale.** Buy-in close, exit close and event expiry are the same moment; requiring `endTime` after opening
 guarantees a trading period. The whitepaper sets no duration limit, so none is imposed. WP Ch.1 handles late money
 with "money cannot buy past seconds".
