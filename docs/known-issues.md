@@ -593,7 +593,15 @@ whether to reveal it.
 **Rationale.** For the voter, hedging across two addresses has the same expectation as a coin flip; revealing only
 the leading side does not help, because losing and not revealing are penalized the same, so a rational hedger
 reveals both and the margin is unchanged. Front ends and reveal services are expected to reveal all votes as soon
-as the reveal period begins. The vote has no quorum; only zero votes or a tie are governance failure.
+as the reveal period begins. The vote has no quorum; only zero votes or a tie are governance failure. The coin-flip
+comparison holds for the boosts and locks themselves and, in dividends, for a holder with a small share of the
+stake. Dividends are divided by relative weights (2.11), so for a larger holder one correct and one wrong vote pay
+more than the average of two correct and two wrong votes, and the difference comes out of the other stakers'
+shares, including those who voted correctly. Measured with 1,000,000 $UNRIG staked in total, 100,000 of dividends
+released while the boosts were active and all other stake voting its whole allowance correctly: two addresses
+with 100,000 staked each received 11,927 voting one each way, 20,000 both voting correctly and 2,062 both voting
+wrongly (average 11,031); with 10,000 staked each, 1,092 against 2,000 and 168 (average 1,084). This was reported
+through the bug bounty program in December 2026 by agentjacker (agentjacker on GitHub).
 
 **Impact.** Winning traders and honest voters in markets that reach the vote: if a tie or zero votes is arranged,
 the side that should win gets only its principal back. Mitigated by: the unrevealed part is locked for 30 to 31
