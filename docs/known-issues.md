@@ -1255,7 +1255,8 @@ call, cannot be disputed and is settled as true after liveness; this protocol th
 result (3.2). Once `syncUmaParams` has been called for the identifier, new requests revert. Measured on a mainnet
 fork against UMA's contracts in December 2026, with the whitelist's owner removing `ASSERT_TRUTH2`: an assertion
 made before the removal and one made after it could not be disputed ("Unsupported identifier") and both settled as
-true after 12 hours; after `syncUmaParams`, a new assertion reverted.
+true after 12 hours; after `syncUmaParams`, a new assertion reverted. This was reported through the bug bounty
+program in December 2026 by agentjacker (agentjacker on GitHub).
 
 The same record holds the DVM's address, the bond currency's whitelist status and its final fee, and the same
 measurement gave the following. After UMA's voting contract was marked as migrated, disputes reverted ("Contract
@@ -1396,7 +1397,12 @@ enough DAI buffer; exit requires exit fee 0, not halted, and enough USDC balance
 any condition fails (even a 1 bp fee), the transaction reverts. Circle freezes or pauses: a frozen payer only
 affects the payer's own entry; a frozen recipient only affects that recipient's USDC payout; a frozen `Converter`
 stops USDC entry for everyone; a frozen PSM or pocket, or a global USDC pause, stops the USDC route entirely. If a
-USDC upgrade makes received amounts mismatch, the call reverts. The PSM and pocket addresses are fixed, and the
+USDC upgrade makes received amounts mismatch, the call reverts. If an upgraded USDC called the recipient during a
+transfer, a staker claiming dividends in USDC and ETH together could call `inject` from inside that transfer:
+`StakeLedger` has by then booked both parts as paid but still holds the ETH part, so that part would be credited to
+the dividend pool a second time and later ETH dividend claims would fall short by the same amount in total. The
+current USDC implementation makes no such call; DAI and WETH9 make none and cannot be upgraded. Market funds and
+staked $UNRIG are held by other contracts and are not affected. The PSM and pocket addresses are fixed, and the
 `Converter` grants the PSM maximum DAI and USDC allowances at construction. Deadlines (for example challenges
 before E+108h) are not extended when the USDC route is unavailable; DAI must be used instead.
 
