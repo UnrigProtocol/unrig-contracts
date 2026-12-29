@@ -2199,6 +2199,15 @@ late buy-in under one key, exiting the late amount also removes part of the weig
 accrued. Buying the later amount under another promoter id or from another address keeps the two apart. The
 whitepaper describes one entry snapshot per entry and does not say which entry a partial exit removes.
 
+The position's $UNRIG reservation (5.3) is one sum in the same way. A buy-in that reserved less or nothing shares
+the reservation of the other buy-ins under its key, and a partial exit keeps for its penalty, and releases, the
+same fractions of that sum whichever buy-in the user means to exit. Measured in a stable market with a first buy-in
+of 5 billion on the winning option that reserved the whole 42.5 billion allowance, a second of 5 billion on the
+same option that reserved nothing, 1,000 on the other option and an exit of 5 billion with a penalty of 693: 2,945
+$UNRIG minted at settlement with both buy-ins under one key; with the second buy-in from another address, 0 when
+that address exited and 5,891 when the first address exited. Ten times the profit pool was 16,931. This was
+reported through the bug bounty program in December 2026.
+
 **Rationale.** Maintaining the list would cost about 22,000 gas per new key; lists come from events and amounts from
 state. Without an indexer, users can still fill in what they bought from their own records.
 
