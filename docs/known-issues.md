@@ -20,9 +20,10 @@ Conventions:
   nonce order, and `MarketMath`, which `MarketsSplit` creates in its constructor. `Markets`, `Staking`, `Lens`,
   `StakingSplit` and the `_BuildCheck` contracts are not deployed. Where a function exists in both layouts, the
   deployed one is meant.
-- Amounts such as "50" or "100" are in the market's settlement unit (USDC-denominated markets hold DAI; see 3.9).
-  The $UNRIG supply is 50 billion: 42.5 billion for market minting, 5 billion for Early Rewards and 2.5 billion
-  for the Ecosystem Fund.
+- The 50 creation fee and the 100 bonds are in the stablecoin in every market, ETH markets included (held in DAI,
+  3.9); principal, penalties and profits given without a unit are in the market's settlement unit. The $UNRIG
+  supply is 50 billion: 42.5 billion for market minting, 5 billion for Early Rewards and 2.5 billion for the
+  Ecosystem Fund.
 
 ## 1. Trust Assumptions and Privileged Roles
 
@@ -73,7 +74,7 @@ a registration that has already been made public.
 forced into effect. Revocation can only remove: it cannot bring an entry forward, cannot remove an effective
 minter and cannot touch anyone's funds.
 
-**Impact.** A revocation delays a new version by at least another 168 hours. A `MinterRevoked` event is emitted.
+**Impact.** After a revocation, a new version waits 168 hours from its new registration. A `MinterRevoked` event is emitted.
 
 ### 1.3 The token owner, each version's Admin owner and the Ecosystem Fund operator cannot be changed
 
@@ -81,8 +82,8 @@ minter and cannot touch anyone's funds.
 function. The token is deployed once, so every version shares the same token owner. The Ecosystem Fund operator
 is also `immutable` (see 1.14).
 
-- Lost token owner key: no new minter can be registered, so no future version can create markets; the current
-  version keeps working and becomes the last one.
+- Lost token owner key: no new minter can be registered and a pending registration can no longer be revoked, so no
+  version after the last registered one can create markets; the current version keeps working.
 - Compromised token owner: the attacker can register a minter that mints after 168 hours and accounts Early
   Rewards (1.1, 1.17). The legitimate holder can only revoke the last pending entry; both sides hold the same
   permission and the owner cannot be replaced.
@@ -90,10 +91,11 @@ is also `immutable` (see 1.14).
 - Compromised Admin owner: can stop new markets in that version indefinitely.
 - None of these stops buy-ins, exits, settlement or claims in existing markets, or takes reservations those markets
   already hold. A minter registered through a compromised token owner can still affect them: later buy-ins in
-  existing markets can get a smaller or zero reservation (1.1), Early Rewards allowance that their settlements
-  would otherwise account can be taken first (1.17), the remaining allowance can be held without minting, so that
-  the early phase does not end and Early Rewards stay locked (1.1, 2.25), and voting allowances can be capped
-  (6.4).
+  existing markets can get a smaller or zero reservation (1.1); Early Rewards allowance that their settlements
+  would otherwise account can be taken first (1.17); the remaining market-minting allowance can be held without
+  minting, so that the early phase does not end and Early Rewards stay locked (1.1, 2.25), or it can be minted, so
+  that the early phase ends early and markets settled afterwards book no Early Rewards (2.25); and voting
+  allowances can be capped (6.4).
 
 **Rationale.** The owners are multisigs. Signers are rotated inside the multisig without changing its address,
 and a lost key could not call a transfer function anyway; a transfer entry point would only add a way to hand the
@@ -195,7 +197,8 @@ set. The wiring is verified after deployment by the deployment checklist (sectio
 
 - The deployed layout is 18 transactions whose addresses are precomputed from the deployer's nonce (order in the
   README). Earlier contracts store the precomputed addresses of later ones. The constructors only take
-  parameters; the order and the parameters are not checked by the contracts.
+  parameters; the contracts do not check the order, and they check only some of the parameters (1.5, 1.7, 3.1,
+  5.13).
 - At nonce 0 the `Token` constructor mints 2.5 billion to the precomputed nonce-17 address (the Ecosystem Fund,
   not yet deployed), writes the precomputed nonce-16 address as the only caller of `mintEarlyRewards`, and
   registers the precomputed nonce-4 address (`MarketsSplit`) as minter 0, effective immediately with no 168-hour
@@ -231,8 +234,8 @@ checks that the Ecosystem Fund and Early Rewards addresses are non-zero and dist
 
 - At launch the only $UNRIG is the 2.5 billion in `EcosystemFund`; the treasury and team hold none. New $UNRIG
   comes only from market settlement minting (traders 70%, creator 10%, treasury 15%, team 5%, the last two minted
-  to them directly), Early Rewards (accounted, then minted to the recipient after unlock), and the fund's monthly
-  releases transferred out by its operator.
+  to them directly), Early Rewards (accounted, then minted to the recipient after unlock), the fund's monthly
+  releases transferred out by its operator, and the minting of any minter registered later (1.1).
 - The treasury also receives the 50 creation fee; 20% of the protocol fee; the zero-winner remainder after the
   fee; the distributable profit when the winning weight is zero (no minting in that case); the whole bond pool
   when the winning option holds no bond shares (everyone backed a wrong option, or the creator's 100 when nobody
@@ -280,7 +283,7 @@ never reaches 1 billion, nothing ever unlocks (see 2.25). `EarlyRewards` has no 
 1 billion, followed by 12 equal monthly unlocks. Accounting first and minting at unlock keeps
 `Token.totalSupply()` equal to minted tokens and keeps lock logic out of the token. Traders, creators and
 promoters receive 80% of minting, and 80% × 1 billion × 6.25 is exactly 5 billion, so the phase line and the cap
-are reached together; the cap guards against rounding and misbehaving minters.
+are reached together as long as only this version mints; the cap guards against rounding and misbehaving minters.
 
 **Impact.** Whether early participants receive their rewards depends on the contract rules, on actual minting and
 on what every effective minter accounts and reserves (1.1, 1.17). The 5 billion cap is enforced in both
@@ -297,8 +300,10 @@ on what every effective minter accounts and reserves (1.1, 1.17). The 5 billion 
 - Ecosystem Fund, 2.5 billion: minted once in the `Token` constructor; nothing can mint it again.
 
 **Rationale.** The whitepaper splits the supply 85% / 10% / 5% with separate purposes. Separate counters mean
-that unminted Early Rewards do not create market allowance and full market minting does not crowd out Early
-Rewards. The early-phase line looks only at market minting, so Early Rewards minting cannot end the phase early.
+that unminted Early Rewards do not create market allowance, and that $UNRIG minted by markets is not counted
+against the Early Rewards allowance (a settlement books its Early Rewards separately, 2.22). The early-phase line
+looks only at market minting, so Early Rewards minting cannot end the phase; market minting ends it when it
+reaches 1 billion, including the minting of a minter registered later (2.25).
 
 **Impact.** `Token.totalSupply()` includes only minted tokens; Early Rewards that are credited but not yet minted
 (still locked, or unlocked but not yet claimed) are `EarlyRewards.credited() − claimedTotal()`. Unused allowance
@@ -337,7 +342,7 @@ verified after deployment.
 ### 1.14 The Ecosystem Fund operator: powers and limits
 
 **Behavior.** `EcosystemFund` holds 2.5 billion $UNRIG. Its `OPERATOR` is `immutable`; there is no owner and no
-upgrade. Only the operator can call the fund, and it can:
+upgrade. Only the operator can call the fund's state-changing functions, and it can:
 
 - `withdraw(to, amount)` released and unused tokens to any address. Released = min(25, 1 + whole 30-day periods
   since deployment) × 100 million, with the first 100 million released at deployment; available = released −
@@ -379,12 +384,13 @@ can take it early. `released()`, `withdrawn()`, `staked()`, `available()` and `S
 
 ### 1.16 Surplus $UNRIG in the Ecosystem Fund leaves only through `sweep` and does not raise the allowance; dividend assets also leave only through `sweep`
 
-**Behavior.** The fund's own 2.5 billion leaves only through `withdraw` (limited to released tokens). Any balance
-above "2.5 billion − withdrawn − staked" (for example tokens returned by a partner or sent by mistake) is surplus,
-readable through `surplus()`. Surplus can be taken only with `sweep(TOKEN, to, amount)`, up to the surplus, and
-reverts `ExceedsSurplus` beyond it. Surplus cannot be staked, used for voting or withdrawn, and sweeping it does
-not change "withdrawn" or "staked". Staking dividends (stablecoin, WETH, native ETH) paid to the fund leave only
-through `sweep` with no cap; `claimReward` only brings them into the fund. The fund has `receive()`.
+**Behavior.** The fund's own 2.5 billion leaves only through `withdraw` and `stake` (both limited to released
+tokens). Any balance above "2.5 billion − withdrawn − staked" (for example tokens returned by a partner or sent by
+mistake) is surplus, readable through `surplus()`. Surplus can be taken only with `sweep(TOKEN, to, amount)`, up to
+the surplus, and reverts `ExceedsSurplus` beyond it. Surplus cannot be staked, used for voting or withdrawn, and
+sweeping it does not change "withdrawn" or "staked". Staking dividends (stablecoin, WETH, native ETH) paid to the
+fund leave only through `sweep` with no cap; `claimReward` only brings them into the fund. The fund has
+`receive()`.
 
 **Rationale.** Tokens sent to the contract need an exit, and that exit must not raise the allowance; otherwise
 anyone could change the release schedule by sending tokens to the fund.
@@ -423,20 +429,20 @@ after the phase ends.
 bond to the reported option. A report opens a 12-hour verification window; if nobody challenges, the result locks
 locally. A creator who reports at E with no challenge locks the market at E+12h, while the UMA window opens at
 E+48h. Each challenge costs 100, must name an option different from the current published result, and resets the
-window to 12 hours, until E+108h. The 100 bond and the 50 fee are constants independent of market size, and all
-bonds and fees are paid in the stablecoin, including in ETH-denominated markets. The winners split the whole bond
-pool per share. The creator may also be a large buyer in the market.
+window to 12 hours, until E+108h. The 100 bond and the 50 fee are constants independent of market size, and the
+creation fee and all local bonds are paid in the stablecoin, including in ETH-denominated markets. The winners
+split the whole bond pool per share. The creator may also be a large buyer in the market.
 
 **Rationale.** WP Ch.4: if the creator lies, anyone can post a bond to challenge, and a successful challenger
 shares all bonds of the wrong side; most markets are decided at this layer, while UMA arbitration and Community
 Sovereign Voting constrain the first layer by their existence, like courts.
 
-**Impact.** If a wrong result is not challenged within 12 hours, the market settles on it. Challengers must have
-100 in the stablecoin and gas ready within the window. In very large markets 100 is small relative to the stakes,
-so both false reports and frivolous challenges are cheap. Mitigated by: anyone can challenge (including the
-traders who would lose); the creator can be challenged with Void during the first 12 hours; challenges can go back
-and forth, each resetting the window until E+108h; UMA runs in parallel from E+48h; `ResultReported` and
-`ResultChallenged` events.
+**Impact.** If a wrong result is not challenged within 12 hours, the market settles on it, unless UMA has locked a
+result before. Challengers must have 100 in the stablecoin and gas ready within the window. In very large markets
+100 is small relative to the stakes, so both false reports and frivolous challenges are cheap. Mitigated by:
+anyone except a creator who did not report (4.4) can challenge (including the traders who would lose); the creator
+can be challenged with Void during the first 12 hours; challenges can go back and forth, each resetting the window
+until E+108h; UMA runs in parallel from E+48h; `ResultReported` and `ResultChallenged` events.
 
 ### 2.2 The bond pool is split per share regardless of entry time; closing challenges can add shares without limit; if nobody backed the winner the pool goes to the treasury
 
@@ -542,12 +548,12 @@ Void means the market should have no winner; the two classes of conditions that 
 contract (WP Ch.8), which also sets where the bonds go.
 
 **Impact.** Winning traders lose their profit; the creator loses the bond and the fee share; stakers lose this
-market's 40% fee share. Mitigated by: Void is correct only when its conditions hold; those who wrongly back Void
-lose their bonds, wrong voters are locked; a tie requires exactly equal top counts; any path that decides first
-closes this one, although paired challenges can keep the local path from deciding (2.3). The cost includes the
-bonds of the paired challenges and of the closing challenge (up to 1,900 posted; all refunded on governance
-failure; if the published result is final, at most 100 lost in total plus 100 for each challenge another address
-answered first, 2.3) and the UMA dispute bond.
+market's 40% fee share. Mitigated by: Void is correct only when its conditions hold; if the final result is another
+option, the bonds on Void are lost and revealed votes for Void are locked (neither happens on governance failure,
+2.4, 2.7); a tie requires exactly equal top counts; any path that decides first closes this one, although paired
+challenges can keep the local path from deciding (2.3). The cost includes the bonds of the paired challenges and of
+the closing challenge (up to 1,900 posted; all refunded on governance failure; if the published result is final, at
+most 100 lost in total plus 100 for each challenge another address answered first, 2.3) and the UMA dispute bond.
 
 ### 2.6 Community Sovereign Voting has no quorum: plurality wins, and zero votes or a tie is governance failure
 
@@ -561,9 +567,9 @@ Combined with 2.3 this has the following consequence. In a market with a correct
 followed by one closing challenge on a different option prevent local locking (2.3). If UMA does not lock a result
 either, the market goes to the vote, and when very few votes are cast a single voter with any non-zero allowance
 can make a losing option win. Settlement follows that result: the true winners' principal is paid out to the side
-that actually lost. The challenger risks the amount given in 2.3 (lost if the published result wins in the end) and
-the voter risks only the lock in 2.8. Nothing in the contracts prevents this; it is countered only by
-participation, since anyone with stake can vote for the correct result in the same case.
+that actually lost. The challenger risks its bonds as described in 2.3 (normally 100, lost if the published result
+wins in the end) and the voter risks only the lock in 2.8. Nothing in the contracts prevents this; it is countered
+only by participation, since anyone with a voting allowance (4.5) can vote for the correct result in the same case.
 
 **Rationale.** WP Ch.5: the option with the most votes when reveal ends wins; zero votes or a tie is governance
 failure. A quorum would turn every thinly voted market into governance failure, which is itself the full-refund
@@ -574,7 +580,7 @@ watched markets. Mitigated by: allowance from each address's stake balance at a 
 commit; at most one tenth of that balance per address per market (both are limits per address, not per token:
 through several addresses the same tokens can back up to one vote per staked token in a market, 4.5); blind voting;
 about 30 days of lock for wrong votes; a 100x dividend weight for correct votes, which rewards participation; cases
-are public and every staker can vote.
+are public and every staker with a voting allowance (4.5) can vote.
 
 ### 2.7 Vote counts become public during reveal: commits from several addresses can be revealed selectively at the end, and exact ties can be arranged
 
@@ -604,24 +610,26 @@ wrongly (average 11,031); with 10,000 staked each, 1,092 against 2,000 and 168 (
 through the bug bounty program in December 2026 by agentjacker (agentjacker on GitHub).
 
 **Impact.** Winning traders and honest voters in markets that reach the vote: if a tie or zero votes is arranged,
-the side that should win gets only its principal back. Mitigated by: the unrevealed part is locked for 30 to 31
-days without dividends; the stake must be in each committing address at a single point 72 hours before its commit
-(continuous holding is not required, 4.5); 10% per address per market, which does not limit an actor using several
-addresses (the same tokens can count in each in turn, up to one vote per staked token, 4.5); later honest reveals
-change the counts (a new top count clears the tie).
+the side that should win gets only its principal back. Mitigated by: the unrevealed part is locked until 30 to 31
+days after the result and earns no dividends for 30 of them (2.8); the stake must be in each committing address at
+a single point 72 hours before its commit (continuous holding is not required, 4.5); 10% per address per market,
+which does not limit an actor using several addresses (the same tokens can count in each in turn, up to one vote
+per staked token, 4.5); later honest reveals change the counts (a new top count clears the tie).
 
 ### 2.8 Voting penalties never slash principal: a wrong vote is locked for about 30 days without dividends
 
-**Behavior.** A wrong or unrevealed allowance is locked until about 30 to 31 days after the period in which the
-result falls; it earns no dividends during that time and the withheld dividends go back to the pool. They are not
-paid to the other stakers during those 30 periods: they are booked back into the pool when the 30 periods end and,
-one period later, released over the following 30 periods to everyone staked then, at their weights then, the
-penalized account included. An account therefore gets back, later, a part of what was withheld that matches its
-share of the staking weight at that time, and a sole staker gets back all of it. No code path
-confiscates staked principal. On governance failure revealed votes are not penalized and earn only the 1x base
-dividend, without boost. The cost of attacking the vote is therefore mainly the capital cost of holding and
-staking enough $UNRIG plus at most 30 days of dividends on the voted amount (less the part that returns as above),
-independent of the size of the market being decided. A correct vote is one that matches the final majority.
+**Behavior.** A wrong or unrevealed allowance is locked until 30 days after the end of the 24-hour period in which
+the result falls, that is 30 to 31 days after the result. During those 30 days it earns no dividends, and the
+withheld dividends go back to the pool; until the end of the period in which the result falls it still earns the
+1x base (4.7). The withheld dividends are not paid to the other stakers during those 30 periods: they are booked
+back into the pool when the 30 periods end and, one period later, released over the following 30 periods to
+everyone staked then, at their weights then, the penalized account included. An account therefore gets back,
+later, a part of what was withheld that matches its share of the staking weight at that time, and a sole staker
+gets back all of it. No code path confiscates staked principal. On governance failure revealed votes are not
+penalized and earn only the 1x base dividend, without boost. The cost of attacking the vote is therefore mainly the
+capital cost of holding and staking enough $UNRIG plus at most 30 days of dividends on the voted amount (less the
+part that returns as above), independent of the size of the market being decided. A correct vote is one that
+matches the final majority.
 
 **Rationale.** WP Ch.5: stakers' returns are tied to the protocol's long-term health, so incentives point to the
 correct outcome; when nobody can see how others vote, the only positive-expectation strategy is to vote for the
@@ -656,8 +664,9 @@ a base key and derives each salt from (market, counter, option). Consequences:
 
 1. Wallets whose signatures are not deterministic (some hardware wallets, MPC, passkeys) and contract wallets
    cannot recompute the salt; if the backup code is also lost, the vote cannot be revealed and is penalized as
-   unrevealed (locked until about 30 to 31 days after the result, no dividends on that allowance; unrevealed votes
-   are penalized on governance failure too). The Ecosystem Fund votes through its operator and keeps its own salts.
+   unrevealed (locked until 30 to 31 days after the result, with no dividends on that allowance for 30 of them,
+   2.8; unrevealed votes are penalized on governance failure too). The Ecosystem Fund votes through its operator
+   and keeps its own salts.
 2. Anyone who obtains that one signature (for example by getting the user to sign the same message on another
    site) can decode the user's options in every market of this deployment during the commit period.
 3. Simulating a reveal with `eth_call` before sending it discloses the option and salt to the node operator.
@@ -678,16 +687,18 @@ made at any time during the 24-hour reveal period and retried if they fail.
 **Behavior.** The 1x base counts once. When n correct-vote boosts apply to the same allowance at the same time the
 weight is 1 + 99n: 199x for two (8.9); at most 30 whole-day keys can be active at once, for at most 2,971x.
 Correct votes whose results fall in the same 24-hour period merge into one boost key with one 30-day countdown;
-the boost is 99 × min(combined allowance, current stake), so two such votes are not two independent boosts. Anyone
-can create a market with an obvious outcome, push it to the vote and vote correctly, diluting the dividends of
-stakers who do not vote. A boost starts at the next period boundary after the result and lasts 30 days.
+the boost is 99 × min(combined allowance, current stake − mis-voted amounts) (O-1), so two such votes are not two
+independent boosts. Anyone can create a market with an obvious outcome, push it to the vote and vote correctly,
+diluting the dividends of stakers who do not vote. A boost starts at the next period boundary after the result and
+lasts 30 days.
 
 **Rationale.** 100x describes the final weight of that allowance, including the 1x base. Boosts are relative
-weights: the more people vote, the more they dilute each other, and every market is public, so anyone can vote
-along. The only complete fix (paying voters only from the same case's losers) would leave one-sided markets with
-no voters. Creating a case costs at least the 50 creation fee, plus gas. The 100 bond must also be posted: it goes
-to the treasury when nobody reports, and in a case decided by the vote the bond pool that holds it is paid to the
-bond shares on the option the vote picks, all of which one party can hold (to the treasury if there are none).
+weights: the more people vote, the more they dilute each other, and every market is public, so anyone with a
+voting allowance (4.5) can vote along. The only complete fix (paying voters only from the same case's losers)
+would leave one-sided markets with no voters. Creating a case costs at least the 50 creation fee, plus gas. The
+100 bond must also be posted: it goes to the treasury when nobody reports, and in a case decided by the vote the
+bond pool that holds it is paid to the bond shares on the option the vote picks, all of which one party can hold
+(to the treasury if there are none).
 
 **Impact.** Stakers who do not vote see their dividend share diluted. Mitigated by the per-address cap per market
 (one tenth of the address's lookback balance; through several addresses the same tokens can be committed, and
@@ -728,17 +739,17 @@ statement that net proceeds are strictly below input still holds. WP Ch.1 addres
 
 ### 2.14 1-wei dust positions: occupying empty options, taking the promoter ratio, and controlling whether zero winner applies
 
-**Behavior.** The total weight an option emits per second is fixed by the formula, independent of how much the
-option holds, and is shared by principal among those present. There is no minimum buy-in and up to 254 options.
-Hence:
+**Behavior.** The total weight an option emits per second is fixed by the formula: it is the other options' share of
+the market's total principal (1 − p in WP Ch.1), so it does not rise with the option's own principal, and it is
+shared by principal among those present. There is no minimum buy-in and up to 254 options. Hence:
 
 - 1 wei in an empty option takes all of that option's weight while nobody else is there;
 - 1 wei in each of 254 options makes the zero-winner rule (WP Ch.4) almost never apply; when an unpopular option
   wins, the dust holder takes all distributable profit, the traders' minted $UNRIG and the corresponding Early
   Rewards;
-- buying with a second wallet that carries the first wallet's promoter id can push the promoter ratio close to 100%.
-  A promoter equal to the buyer counts as no promoter (2.16), so the dust must come from another address; a
-  creator acting as its own promoter is not restricted. None of this needs permission or much capital.
+- buying with a second wallet that names the first wallet as promoter can push the promoter ratio close to 100%. A
+  promoter equal to the buyer counts as no promoter (2.16), so the dust must come from another address; a creator
+  acting as its own promoter is not restricted. None of this needs permission or much capital.
 
 **Rationale.** The premium exists only while one holder is alone; as soon as others join it is diluted by
 principal, which in equilibrium is just early entry. Taking everything with 1 wei only means nobody else was
@@ -747,7 +758,8 @@ principal" in the formula or adding a fixed minimum.
 
 **Impact.** Later holders of the same option; creators (the promoter ratio is occupied, lowering the creator's
 share to the 30% / 7.5% floor); the treasury (less zero-winner income). Everything is public and anyone can do it;
-real capital dilutes the dust immediately.
+real capital takes nearly all of the option's weight from its entry on, but the weight the dust has already
+collected stays with it.
 
 ### 2.15 Self-dealing in one's own market mints $UNRIG and Early Rewards; promoter ids do not stop a second wallet
 
@@ -762,8 +774,8 @@ with the number of rounds at about the same fee cost per token, and nothing limi
 shared caps (reported through the bug bounty program in December 2026 by oni). $UNRIG is also voting power
 in Community Sovereign Voting. Promoter registration is free and permissionless; a buyer's own address as promoter
 counts as no promoter, but a second wallet registered as promoter is not stopped. A creator who uses its own
-address as promoter is accounted normally: shares only move between the creator's two addresses, the creator's
-share falls by at most a quarter (40% to 30% and 10% to 7.5% are the floors), the total is unchanged, and the promoter
+address as promoter is accounted normally: shares only move between the creator's two roles, the creator's share
+falls by at most a quarter (40% to 30% and 10% to 7.5% are the floors), the total is unchanged, and the promoter
 share also accrues Early Rewards. The statement in WP Ch.6 that only markets with real disagreement and real wins
 and losses produce $UNRIG is not enforced by the contracts.
 
@@ -780,9 +792,9 @@ phase ending at 1 billion of market minting, and the 12-month unlock.
 **Behavior.** With a promoter, the creator's fee share is 40% minus the promoter's share (at least 30%), and its
 minting share 10% minus the promoter's (at least 7.5%); the promoter's share is 10% of the fee (2.5% of minting)
 times the promoter ratio. The ratio's denominator includes losing positions and the frozen weight of exited
-positions. Registration is free and permissionless; an unregistered promoter id is booked as no promoter and the
-buy does not revert. A promoter that is the buyer also counts as no promoter (pid 0): the buy goes through, and no
-promoter record or `hasPromo` flag is set. This is by design: it stops buyers from promoting themselves to take
+positions. Registration is free and permissionless; an unregistered promoter address is booked as no promoter and
+the buy does not revert. A promoter that is the buyer also counts as no promoter (pid 0): the buy goes through, and
+no promoter record or `hasPromo` flag is set. This is by design: it stops buyers from promoting themselves to take
 the creator's share. The whitepaper does not state it. The rule compares addresses only, so a second wallet
 registered as promoter is not stopped (2.15). A promoter that is the market's creator is accounted as a
 promoter: the creator claims in two roles, the creator share (40% minus the promoter deduction) and the promoter
@@ -795,7 +807,7 @@ than if no buy-in had named a promoter.
 Positions are keyed by (user, option, promoter id) and the user chooses which key to exit, so promoted keys can be
 exited first; weight already accrued stays with the promoter, only later weight in the unpromoted key is affected.
 Creators can also dilute promoters with unpromoted dust. In markets with promoters, promoters and creators can only
-claim after every bought option has been finalized once, permissionlessly (up to 254 transactions, 5.4);
+claim after every bought option has been finalized once, permissionlessly (up to 254 calls, 5.4);
 without promoters the creator claims in full directly. In zero-winner and zero-weight settlements promoters get
 only fee shares, no $UNRIG.
 If the market's total allocation weight is zero, the promoter ratio is taken as zero: promoters receive no fee
@@ -925,24 +937,25 @@ December 2026 by Sauqi Riyadi, Yoiioy, Rifqi Haikal (kudaliar), Zack and Dodik W
 
 **Behavior.** The creator's address can never report, challenge or closing-challenge with Void, so the creator's
 own 100 is never on Void. Any Void outcome costs that address the 100 bond and the 50 fee with no fee share; since
-the creator is the only first reporter, the creator has an incentive toward non-Void results. The restriction is
-checked against the creator's address only: a second address controlled by the creator can back Void like any other
-address, with a bond of 100 (a challenge of a published result before E+108h, including the creator's own report; a
-backup report from E+12h if nobody has reported; a closing challenge). If Void is final, that address is paid from
-the bond pool per share like any other Void backer; when it holds the only Void share it receives the whole pool,
-100 for each bond including the creator's: 200 if the creator's 100 is the only other bond (so that the creator
-loses only the 50 fee and the fee share), and 100 more for each further bond. On Void no fee is taken, nothing is
-minted and buy-ins are refunded at full input (including penalties paid); the bond pool is split among those who
-backed Void, or goes entirely to the treasury (including the creator's 100) if nobody did. Class A conditions
-(ambiguous, cannot be independently verified) involve judgment, and losing sides have a reason to argue for Void.
-The Void terms are constants identical byte for byte to WP Ch.8.
+only the creator can report in the first 12 hours, the creator has an incentive toward non-Void results. The
+restriction is checked against the creator's address only: a second address controlled by the creator can back Void
+like any other address, with a bond of 100 (a challenge of a published result before E+108h, including the
+creator's own report; a backup report from E+12h if nobody has reported; a closing challenge). If Void is final,
+that address is paid from the bond pool per share like any other Void backer; when it holds the only Void share it
+receives the whole pool, 100 for each bond including the creator's: 200 if the creator's 100 is the only other bond
+(so that the creator loses only the 50 fee and the fee share), and 100 more for each further bond. On Void no fee
+is taken, nothing is minted and buy-ins are refunded at full input (including penalties paid); the bond pool is
+split among those who backed Void, or goes entirely to the treasury (including the creator's 100) if nobody did.
+Class A conditions (ambiguous, cannot be independently verified) involve judgment, and losing sides have a reason
+to argue for Void. The Void terms are constants identical byte for byte to WP Ch.8.
 
 **Rationale.** WP Ch.4 and Ch.8: the creator may not report Void at any local stage; the creator's bond stays in
 the pool as a losing share, and if nobody backed Void locally all bonds go to the treasury.
 
-**Impact.** Creators; winning buyers; the treasury. Mitigated by: anyone can report Void after E+12h; the creator
-can be challenged with Void in the first 12 hours; UMA and the vote can both choose Void; those who wrongly back
-Void lose bonds or are locked.
+**Impact.** Creators; winning buyers; the treasury. Mitigated by: between E+12h and E+108h anyone but the creator
+can report Void if nobody has reported; the creator can be challenged with Void in the first 12 hours; UMA and the
+vote can both choose Void; if the final result is another option, the bonds on Void are lost and revealed votes for
+Void are locked (neither happens on governance failure, 2.4, 2.7).
 
 ### 2.20 Option names block only two ASCII spellings of Void; other spellings work as ordinary options
 
@@ -989,10 +1002,10 @@ months; apart from the monthly release the fund is an ordinary address.
   order decides who uses the room below the line.
 - The market that crosses the line counts only the part below it (`eligible = min(total minting, remaining below
   the line)`).
-- At each settlement `MarketsSplit` calls `allocate` right after minting and records the market's total
-  (`earlyIn`) once.
-- The 5 billion and the 1 billion line are reached together (80% × 1 billion × 6.25 = 5 billion); the cap guards
-  against rounding and misbehaving minters (2.23).
+- At each settlement that mints, `MarketsSplit` calls `allocate` right after minting and records the market's
+  total (`earlyIn`) once.
+- While only this version mints, the 5 billion and the 1 billion line are reached together (80% × 1 billion × 6.25 = 5
+  billion); the cap guards against rounding and misbehaving minters (2.23).
 
 **Rationale.** WP Ch.6.
 
@@ -1049,7 +1062,9 @@ and circulation.
 **Behavior.** The unlock schedule starts at the end of the phase, which ends only when market minting reaches
 1 billion. If minting never reaches it, for example because markets stay quiet or because a minter holds the
 remaining allowance in reservation without minting (1.1), credited Early Rewards stay locked and the unlocked
-amount stays 0. There is no date-based fallback and no admin entry to end the phase early.
+amount stays 0. There is no date-based fallback and no function that ends the phase before that. Market
+minting includes what a minter registered later mints outside market settlement (1.1), so such a minter can
+end the phase early; markets settled afterwards book no Early Rewards (4.10).
 
 **Rationale.** WP Ch.6 defines the phase as ending when cumulative market minting reaches 1 billion; no time
 fallback was added, which keeps Early Rewards tied to market activity.
@@ -1149,9 +1164,10 @@ markets not yet locked (choosing the bond it charges itself), and confirm reques
 unusable address, requests revert and the UMA path of the version is unavailable.
 
 **Rationale.** WP Ch.9: contract logic is fixed at deployment. A switchable PSM slot would let an owner route
-payments to a fake PSM, a privilege outside the whitepaper's list. Fixing the UMA adapter gives the team no role
-in truth discovery; a different arbitration source can only apply to new markets in a later version. Fixed
-treasury, team and operator addresses protect against changing payees after a key is stolen.
+payments to a fake PSM, a privilege outside the whitepaper's list. With a fixed UMA adapter the team has no way to
+replace the arbitration source (it can stake and vote like any holder, 1.9, 2.21); a different one can only apply
+to new markets in a later version. Fixed treasury, team and operator addresses protect against changing payees
+after a key is stolen.
 
 **Impact.** Depends on which value is wrong: wrong OO, the version's UMA results are decided by that address;
 wrong DAI, USDC or PSM, funds move through the wrong contracts; wrong adapter WETH, UMA requests revert; wrong
@@ -1177,26 +1193,27 @@ deterring disputers with large bonds; WETH instead of USDC avoids a freezable bo
 can only be used by a later version for new markets.
 
 **Impact.** Traders who backed the true outcome and bond holders on the correct option in a market UMA locks
-wrongly. Mitigated by: anyone can dispute on UMA with an equal bond during liveness; DVM results after a dispute
-usually arrive after E+120h and are only recorded; the UMA window opens at E+48h, so when the creator reports
-honestly and nobody challenges, the market is already locked locally between E+12h and E+24h and UMA requests
-revert; the assertion text includes the Void terms and the full market text.
+wrongly. Mitigated by: anyone can dispute on UMA with an equal bond during liveness (unless UMA governance has made
+disputes impossible, see 3.5); DVM results after a dispute usually arrive after E+120h and are only recorded; the
+UMA window opens at E+48h, so when the creator reports honestly and nobody challenges, the market is already locked
+locally between E+12h and E+24h and UMA requests revert; the assertion text includes the Void terms and the full
+market text.
 
 ### 3.3 Each option can be sent to UMA only once; with DVM timing, about half a minimum bond can disable UMA for an option
 
 **Behavior.** Each (market, option) can be requested from UMA only once, permanently, whether the earlier request
 was resolved false, late or ignored. A disputed assertion goes to the DVM vote, and the dispute itself is not
-reported to this protocol (`assertionDisputedCallback` only emits an event). A DVM result delivered after E+120h is
-recorded as late, and that option's UMA slot is spent. A DVM round is 48 hours and new requests are voted in the
-next round, so a disputed assertion resolves about 48 to 96 hours later; anyone can dispute, not only the asserter;
-rounds without quorum roll over, and a request that rolls too often is deleted and never calls back. Tactic: be
-the first to assert an option after about E+72h and dispute it oneself during liveness; even the fastest DVM
-result then lands after E+120h. Under UMA's rules the winner of a dispute gets back twice the bond minus a 50% burn,
-so asserting and disputing oneself costs about half a bond plus gas whatever the DVM decides. If the correct option
+reported to this protocol (`assertionDisputedCallback` only emits an event). A confirming DVM result delivered at
+or after E+120h is recorded as late, a rejecting one as rejected at any time; either way that option's UMA slot is
+spent. A DVM round is 48 hours and new requests are voted in the next round, so a disputed assertion resolves about
+48 to 96 hours later; anyone can dispute, not only the asserter; rounds without quorum roll over, and a request
+that rolls too often is deleted and never calls back; the bonds of both sides then stay at UMA. Tactic: be the
+first to assert an option after about E+72h and dispute it oneself during liveness; even the fastest DVM result
+then lands after E+120h. Under UMA's rules the winner of a dispute gets back twice the bond minus a 50% burn, so
+asserting and disputing oneself costs about half a bond plus gas whatever the DVM decides. If the correct option
 was already asserted by someone else, the attacker can only dispute that assertion and loses a full bond if the DVM
-upholds it. Early assertions disputed early can still be delivered before E+120h. The order of requests at
-exactly E+48h is set by the block producer. WP Ch.4 says the creator can neither control nor prevent this path;
-see 8.3.
+upholds it. Early assertions disputed early can still be delivered before E+120h. The order of requests at exactly
+E+48h is set by the block producer. WP Ch.4 says the creator can neither control nor prevent this path; see 8.3.
 
 **Rationale.** WP Ch.4 forbids repeated requests for the same option. Allowing them would only reduce the cost of
 the attack to one bond per liveness period; honest parties still have local reporting, closing challenges (for
@@ -1242,38 +1259,50 @@ a person decides whether to dispute (there is no automatic disputing), wrong ass
 expire after the local deadline, and assertions are settled on OOv3 after liveness so that the result is delivered.
 At deployment `LIVENESS` must equal the configured value and be below 72 hours.
 
-### 3.5 Changes to UMA governance parameters and OOv3 behavior apply to this version directly
+### 3.5 Decisions of UMA governance affect this version; if UMA removes the identifier, assertions can no longer be disputed
 
-**Behavior.** The minimum bond, the WETH collateral whitelist, the identifier whitelist, DVM migrations and OOv3
-upgrades are decided by UMA governance. The adapter reads the minimum bond for every request: it reverts when it
-reads 0, and payment must match exactly, so a request signed before UMA changes the minimum must be resent.
-Disputes use UMA's default DVM. Bonds are returned or forfeited by UMA directly in WETH, not through this protocol,
-and are not part of protocol claims. A UMA result reaches this protocol only when someone calls OOv3's settlement
-function, and its time is that transaction's block time. The callback path has no try/catch; when this protocol
-receives a false, late, already-locked or repeated result it only records it and does not revert (the adapter only
-emits an event for unknown assertions). Whether the identifier is whitelisted can only be checked on mainnet: at
-the time of the pre-release mainnet-fork check, `ASSERT_TRUTH2` was whitelisted and OOv3's default `ASSERT_TRUTH`
-was not.
+**Behavior.** The minimum bond, the WETH collateral whitelist, the identifier whitelist and DVM migrations are
+decided by UMA governance; OOv3 itself is not upgradeable, and this version stays with the deployed one. The
+adapter reads the minimum bond for every request: it reverts when it reads 0, and payment must match exactly, so a
+request signed before UMA changes the minimum must be resent. Disputes use UMA's default DVM. Bonds are returned or
+forfeited by UMA directly in WETH, not through this protocol, and are not part of protocol claims. A UMA result
+reaches this protocol only when someone calls OOv3's settlement function, and its time is that transaction's block
+time. The callback path has no try/catch; when this protocol receives a false, late, already-locked or repeated
+result it only records it and does not revert (the adapter only emits an event for unknown assertions). Whether the
+identifier is whitelisted can only be checked on mainnet: at the time of the pre-release mainnet-fork check,
+`ASSERT_TRUTH2` was whitelisted and OOv3's default `ASSERT_TRUTH` was not.
 
-OOv3 keeps its own record of the identifiers it has accepted, and that record changes only when someone calls
-OOv3's `syncUmaParams`. If UMA governance removes the identifier from the whitelist, OOv3 therefore goes on
-accepting assertions with it until that call is made, while the DVM refuses the request that a dispute needs, so
-`disputeAssertion` reverts. An assertion that is pending at the removal, or that is made after it and before that
-call, cannot be disputed and is settled as true after liveness; this protocol then applies it like any other UMA
-result (3.2). Once `syncUmaParams` has been called for the identifier, new requests revert. Measured on a mainnet
-fork against UMA's contracts in December 2026, with the whitelist's owner removing `ASSERT_TRUTH2`: an assertion
-made before the removal and one made after it could not be disputed ("Unsupported identifier") and both settled as
-true after 12 hours; after `syncUmaParams`, a new assertion reverted. This was reported through the bug bounty
-program in December 2026 by agentjacker (agentjacker on GitHub).
+OOv3 works with its own copies of the identifier whitelist, the collateral whitelist, the final fee and the address
+of UMA's voting contract. If UMA governance removes an entry, changes the fee or moves to a new voting contract,
+OOv3 goes on using its copies until its `syncUmaParams` runs for the entry concerned. Anyone can call it. UMA
+governance also runs it when it changes OOv3's own settings, but not necessarily for the entries this protocol uses.
+If a removed entry is listed again, the next request renews that copy by itself. A dispute is also checked by the
+voting contract itself. If UMA governance removes the identifier:
 
-The same record holds the DVM's address, the bond currency's whitelist status and its final fee, and the same
-measurement gave the following. After UMA's voting contract was marked as migrated, disputes reverted ("Contract
-migrated") for a pending assertion and for a new one, and the pending assertion settled as true after 12 hours;
-once UMA's Finder pointed at a new voting contract and `syncUmaParams` had been called, the pending assertion
-could be disputed again. After WETH was removed from the collateral whitelist, assertions were still accepted and
-could be disputed until `syncUmaParams` was called; from then on requests reverted ("Unsupported currency") while
-the minimum bond still read above zero. After a change of the final fee, the minimum bond that OOv3 reports, which
-is what the adapter reads, changed only at that call.
+- until someone syncs, new assertions are still accepted, but nobody can dispute them;
+- assertions already in liveness can no longer be disputed, with or without a sync;
+- an assertion that nobody could dispute is settled as true after liveness, so a wrong one can lock the market to a
+  wrong option (3.2);
+- after a sync, new requests revert;
+- a dispute made before the removal is still decided by the vote.
+
+If UMA's voting contract stops accepting requests from OOv3, assertions are still accepted but cannot be disputed,
+and a sync does not change that. After a move to a new voting contract, disputes revert only until someone syncs,
+which the disputer can do in the same transaction. Removing WETH only stops new requests, once synced; assertions
+in liveness stay disputable. Statements in this document that anyone can dispute an assertion assume that none of
+these cases applies.
+
+Measured on a mainnet fork against UMA's contracts in December 2026. With the whitelist's owner removing
+`ASSERT_TRUTH2`: an assertion made before the removal and one made after it could not be disputed ("Unsupported
+identifier") and both settled as true after 12 hours; after `syncUmaParams`, a new assertion reverted. After UMA's
+voting contract was marked as migrated, disputes reverted ("Contract migrated") for a pending assertion and for a
+new one, and the pending assertion settled as true after 12 hours; once UMA's Finder pointed at a new voting
+contract and `syncUmaParams` had been called, the pending assertion could be disputed again. After WETH was removed
+from the collateral whitelist, assertions were still accepted and could be disputed until `syncUmaParams` was
+called; from then on requests reverted ("Unsupported currency") while the minimum bond still read above zero.
+After a change of the final fee, the minimum bond that OOv3 reports, which is what the adapter reads, changed only
+at that call. That assertions cannot be disputed after the identifier is removed was reported through the bug
+bounty program in December 2026 by agentjacker (agentjacker on GitHub).
 
 **Rationale.** WP Ch.4: the requester posts an arbitration bond as UMA requires, returned if correct and forfeited
 if overturned, and the funds never pass through Unrig's pools. The bond is UMA's current minimum and cannot be
@@ -1282,29 +1311,33 @@ so "rejecting" a result is implemented as "not applying it, without reverting". 
 one, too little gas could be swallowed as "delivered" and a result could be lost cheaply.
 
 **Impact.** UMA requesters pay ETH at the current minimum and get WETH back. If UMA governance removes WETH or the
-identifier, the UMA path of the version stops working for all markets, which then rely on local reporting or the
-vote. For the identifier this holds only from the `syncUmaParams` call described above: until then, and for
-assertions already pending, a wrong assertion in a market that is not yet locked cannot be disputed and locks it
-(3.2); markets already locked are not affected. The same holds while UMA's voting contract is migrated and OOv3's
-record has not been refreshed, except that a pending assertion can be disputed again once it has. Local reporting
-and the vote do not depend on UMA; front ends can read the minimum bond; settlement on OOv3 cannot be blocked by
-this protocol. At deployment the minimum bond must be above zero and the identifier whitelisted (checked once).
+identifier and OOv3 has been synced, new UMA requests revert in all markets, which then rely on local reporting or
+the vote; assertions already in liveness still settle and can lock their markets. If UMA governance makes disputes
+impossible as described above, a wrong assertion in a market that is not yet locked is confirmed without opposition,
+and traders who backed the true outcome and bond holders on the correct option lose as in 3.2; markets already
+locked are not affected. No user can cause this: it takes a decision of UMA governance, which is visible on-chain
+before it is executed. Mitigated by: wrong assertions can be disputed before the decision is executed; anyone can
+call `syncUmaParams` right after it; a local report made before the assertion and not challenged locks the market
+first. Local reporting and the vote do not depend on UMA; front ends can read the minimum bond; settlement on OOv3
+cannot be blocked by this protocol. At deployment the minimum bond must be above zero and the identifier
+whitelisted (checked once).
 
 ### 3.6 UMA assertions include the full market text: request gas grows with text length
 
 **Behavior.** A UMA request reads all text chunks of the market and sends OOv3 a protocol header, the Void terms
-(1,021 bytes) and the creator's full text in a fenced block (title, description, all option names). Market text
-has no maximum length other than the gas limit of the creation transaction; the title, the description and each
-option name must be non-empty (`EmptyTitle`, `EmptyDescription`, `EmptyOptionLabel`) and valid UTF-8
-(`InvalidUtf8`); apart from the option names that 2.20 blocks, any such text, including bidirectional control
-characters, is accepted and appears unchanged in the assertion UMA voters see. The gas of a UMA request is
-therefore set by the creator's text (its length and the number of options), the one exception to the principle that
-a user's gas does not depend on quantities outside the user's control. Measured on a mainnet fork with the deployed
-contracts and UMA's Optimistic Oracle V3, a request costs about 0.5 million gas for two options and a 100-byte
-description, about 0.8 million for a 20,000-byte description and about 0.95 million for the longest description
-that can be created (about 29 KB); with 254 options it costs about 2.0 to 2.25 million (about 6,200 gas per
-option). The largest request measured is about 2.25 million gas, within the design target of at most 12.5 million.
-The quality of UMA's decision depends on how voters read the text and the Void terms.
+(1,021 bytes) and, after a marker line and with no end marker, the creator's full text (title, description, all
+option names). Market text has no maximum length other than the gas limit of the creation transaction; the title,
+the description and each option name must be non-empty (`EmptyTitle`, `EmptyDescription`, `EmptyOptionLabel`) and
+valid UTF-8 (`InvalidUtf8`); apart from the option names that 2.20 blocks, any such text, including bidirectional
+control characters, is accepted and appears unchanged in the assertion UMA voters see. The gas of a UMA request is
+therefore set by the creator's text (its length and the number of options), an exception to the principle that a
+user's gas does not depend on quantities outside the user's control (another is the staking catch-up, 5.6).
+Measured on a mainnet fork with the deployed contracts and UMA's Optimistic Oracle V3, a request costs about 0.5
+million gas for two options and a 100-byte description, about 0.8 million for a 20,000-byte description and about
+0.95 million for the longest description that can be created (about 29 KB); with 254 options it costs about 2.0 to
+2.25 million (about 6,200 gas per option). The largest request measured is about 2.25 million gas, within the
+design target of at most 12.5 million. The quality of UMA's decision depends on how voters read the text and the
+Void terms.
 
 The assertion does not state the market's opening time or `endTime`, and its notice on verifying the text does not
 mention them; they are read with `brief(mid)` for the market id that the assertion gives. For a market whose text
@@ -1315,8 +1348,8 @@ in December 2026 by koyop.
 
 **Rationale.** With the full text in the assertion, UMA voters need not look elsewhere; with only a hash, if such
 assertions were systematically resolved false, every assertion would become a positive-expectation target for
-disputers. Because the creator writes the text and the assertion must carry it, this is the one exception.
-Interfaces and indexers escape bidirectional controls when displaying; UMA assertions carry the original text.
+disputers. Because the creator writes the text and the assertion must carry it, this is an exception. Interfaces and
+indexers escape bidirectional controls when displaying; UMA assertions carry the original text.
 
 **Impact.** UMA requesters pay gas that grows with the text and with the number of options. Creation is bounded by
 the per-transaction gas limit at a much higher cost per byte (the text is stored as contract code): measured, about
@@ -1335,16 +1368,18 @@ imitate such lines.
 ### 3.7 The ETH price takes the lower of two sources, and an unavailable source gives 0; sources and forwarded gas are fixed, so external changes can silently stop $UNRIG reservations for ETH markets
 
 **Behavior.** The $UNRIG reservation for an ETH buy-in uses the lower of the Chainlink price and the Uniswap
-time-weighted price. If either source is unavailable (call fails, malformed return, non-positive price, incomplete
-round, timestamp in the future, older than the staleness limit, multiplication overflow, a time-weighted tick
-outside the valid range), the price is 0: the buy succeeds but reserves nothing, without notice to the user; who
-receives less $UNRIG as a result is described in 5.3. Reads forward a fixed amount of gas (300,000 to
-Uniswap, 150,000 to Chainlink); if too little gas remains to forward it in full, the whole transaction reverts.
-Sources and parameters are fixed. External changes that could disable a source for a long time: Chainlink retiring
-or migrating the feed (readings go stale); Chainlink replacing the aggregator behind it with different gas use or
-return format; the pool's observations not covering the averaging window; a future hard fork raising opcode prices
-beyond the forwarded gas. The constructor checks neither that the feed is ETH/USD nor that the pool's other side is
-a dollar stablecoin.
+time-weighted price. If either source is unavailable (call fails, malformed return, non-positive price, a round
+without a timestamp or with `answeredInRound` below `roundId`, timestamp in the future, older than the staleness
+limit, multiplication overflow, a time-weighted tick outside the valid range), the price is 0: the buy succeeds but
+reserves nothing, without notice to the user; who receives less $UNRIG as a result is described in 5.3. Reads
+forward a fixed amount of gas (300,000 to Uniswap, 150,000 to Chainlink); if too little gas remains to forward it
+in full, the whole transaction reverts. Sources and parameters are fixed. External changes that could disable a
+source for a long time: Chainlink retiring or migrating the feed (readings go stale); Chainlink replacing the
+aggregator behind it with different gas use or return format; the pool's observations not covering the averaging
+window; a future hard fork raising opcode prices beyond the forwarded gas. The constructor checks neither that the
+feed is ETH/USD nor that the pool's other side is a dollar stablecoin. The feed's number of decimals (8) is read
+once, at deployment: if a later aggregator behind the feed used fewer, the price would read too low by powers of
+ten and reservations would shrink accordingly; if it used more, only the Uniswap price would count.
 
 **Rationale.** WP Ch.6: take the lower price, because a low quote only mints less while a high one could exhaust
 the minting allowance in one buy-in; if either quote is unavailable, trading continues without a reservation.
@@ -1355,9 +1390,10 @@ little gas gets a revert, which does not count as "unavailable".
 **Impact.** $UNRIG minting in ETH markets for traders (70%), creators (10%, of which a promoter can take up to
 2.5%), treasury (15%) and team (5%), and the Early Rewards that follow it. Funds are not affected. Pushing the price
 up requires both sources to read high; pushing it down or disabling a source only reduces minting. Mitigated by:
-lower of two; rounding and exponent bounds on the Uniswap side lean low; the time-weighted window; anyone can call
-the pool's function to extend its observations; both sources' status is readable through the lens; both must be
-available at deployment (checked once).
+lower of two; the contract's own rounding and exponent bounds on the Uniswap side lean low, by at most about 0.01%,
+while the pool's rounding of its tick can raise the price by less than one tick (0.01%); the time-weighted window;
+anyone can call the pool's function to extend its observations; both sources' status is readable through the lens;
+both must be available at deployment (checked once).
 
 ### 3.8 `PriceOracle`'s gas limits and error margin are compile-time constants
 
@@ -1368,8 +1404,9 @@ after deployment. If a gas limit were too small, that source would fail on mainn
 the version would reserve $UNRIG.
 
 **Rationale.** The error direction follows the lower-price rule of WP Ch.6. During the audit an error bound for
-`expWad` valid for all inputs was established (a relative error below 2.72e-20, far below the 1e-12 margin), and a
-mainnet-fork check before release read both sources successfully with these gas limits.
+`expWad` valid for all inputs was established (a relative error below 2.72e-20 before the result is rounded down to a
+whole unit, far below the 1e-12 margin), and a mainnet-fork check before release read both sources successfully with
+these gas limits.
 
 **Impact.** As in 3.7: $UNRIG reservations in ETH markets. Both sources must be available at deployment, which
 catches gas limits that are clearly too small but not marginal cases or later changes; changing a constant
@@ -1416,8 +1453,9 @@ before E+108h) are not extended when the USDC route is unavailable; DAI must be 
 
 **Rationale.** Any design that satisfies WP Ch.9 has this external dependency; a switchable PSM slot would be a new
 privilege; fee changes are far more common than halts. Funds not getting stuck comes first: the protocol does not
-switch currencies for users, and previews match payouts to the smallest unit. Someone else can close the USDC
-route only by draining the PSM buffer (tying up a large amount of idle USDC) or through Circle, and that only
+switch currencies for users, and previews match payouts to the smallest unit. Anyone other than Maker, Circle or
+the holder of the pocket's key can close the USDC route only by draining one side of the PSM (tying up a large
+amount of idle USDC or DAI) or, once Maker has cut the PSM's debt limit, by burning its DAI buffer, and that only
 closes a convenience route; nobody can close the DAI route.
 
 **Impact.** Users entering or exiting with USDC; reporters and challengers paying bonds with USDC near a deadline.
@@ -1434,7 +1472,7 @@ UMA bonds are also wrapped into WETH. That WETH9 is not upgradeable, has no admi
 fact checked on mainnet. WP Ch.9 says ETH-denominated markets settle directly in ETH; internally they hold WETH.
 
 **Rationale.** WETH cannot be upgraded or frozen, so the freezing risk WP Ch.9 guards against does not arise.
-Settlement never sends native ETH, so a protocol address that rejects ETH cannot block settlement. Payments happen
+Settlement never sends native ETH, so a protocol address that rejects ETH cannot block settlement. Native ETH is paid
 only in the user's own transaction and a failure affects only that user; the protocol does not silently switch to
 WETH or record a pending payment.
 
@@ -1459,8 +1497,8 @@ replaced a self-written library.
 conversion. The file is unmodified and its hash can be checked. For the two functions whose errors matter in one
 direction, bounds valid for all inputs were established during the audit: `lnWad` under-reports by less than
 1.0517 smallest units, covered by the margin `EPS_LN = 2` added in `ExitMath` so that penalties are never below the
-exact value (8.4); `expWad`'s relative error is below 2.72e-20, covered by `PriceOracle`'s 1e-12 margin. Other
-functions were not reviewed line by line.
+exact value (8.4); `expWad`'s relative error before its result is rounded down to a whole unit is below 2.72e-20,
+covered by `PriceOracle`'s 1e-12 margin. Other functions were not reviewed line by line.
 
 ### 3.13 Ethereum's Glamsterdam upgrade (mainnet date not set): deployment and state writes become more expensive; the 2^24 per-transaction execution gas limit stays
 
@@ -1469,29 +1507,40 @@ storage slots as state gas at much higher rates (per byte about 200 → 1,530; n
 new slot about 20,000 → 97,920; final parameters are those activated on mainnet). The 2^24 execution gas limit per
 transaction stays; beyond it only state gas can be paid, with a total cap of 2^32 − 1 per transaction, subject to
 the block's remaining state capacity. EIP-7954 raises the contract size limit from 24 KB to 64 KB. Estimated from
-these figures (not measured): the 18-transaction deployment, including the `MarketMath` created by the
-`MarketsSplit` constructor, costs several times more; `createMarket` stores text as contract code, so 1 KB of text
-costs about 3 times more, and above about 8 KB of text total gas exceeds 16,777,216, requiring wallets, RPCs and
-front ends to support transactions above 2^24 (UMA assertions include the full text, 3.6); a market's first
-buy-in and other writes become more expensive in proportion to new slots; lens previews run the write path and
-revert, so they become more expensive too. The 150 creation cost of WP Ch.3 is unaffected; only gas changes. Contract
-logic is not expected to be affected: the source has no `transfer` or `send` of ETH (the only `.transfer(` is an
-ERC-20 transfer in `StakingPersonal`; `PayoutLib.send` is a library function using a low-level call), no
-`call{gas:}`, `CREATE2`, `DELEGATECALL` or `SELFDESTRUCT`; `Converter.payEth` forwards all remaining gas to the
-recipient, but first unwraps through WETH9's `withdraw`, which pays `Converter.receive` by `transfer` with the
-2,300 stipend (`receive` is a single sender check, which fits today; if it ever did not, payouts in native ETH
-would revert and payouts in WETH would not, 3.11); there are only two `CREATE`s (`MarketFactory._store` for text
-and `new MarketMath()` in the `MarketsSplit` constructor); the only fixed gas amounts are `PriceOracle`'s static
-calls to Uniswap and Chainlink; `gasleft` is used only in `PriceOracle` and `Converter`. The contracts rely on
+these figures: the 18-transaction deployment, including the `MarketMath` created by the `MarketsSplit` constructor,
+costs several times more; a market's first buy-in and other writes become more expensive in proportion to new
+slots; lens previews run the write path and revert, so they become more expensive too. Measured under a test
+implementation of these rules (a local EVM build, not mainnet), for a market with two options: `createMarket`
+stores text as contract code, so 1 KB of ASCII text costs about 3.3 times as much (about 0.59 → 1.95 million gas),
+and above about 8 KB of stored text (title, description and option names as encoded, at least 96 bytes per option),
+or less if the text is not ASCII (3.6), total gas exceeds 16,777,216, requiring wallets, RPCs and front ends to
+support transactions above 2^24 (UMA assertions include the full text, 3.6). The 150 creation cost of WP Ch.3 is
+unaffected; only gas changes. Gas figures elsewhere in this document, and the limits in days, tickets and text size
+derived from them (3.6, 5.5, 5.6, MT-02), are for the rules before this upgrade, and some limits are reached
+earlier after it: under the same test implementation, which charges 3,000 gas instead of 2,100 for a cold storage
+read, the limit of about 1,800 days in MT-02 becomes about 1,550. There too, the catch-up of the global staking
+ledger with 33 boundaries waiting (5.6) costs about 3.3 times as much in total (5.4 → 17.8 million gas), so in a
+single transaction it also needs support for transactions above 2^24; `advance(n)` still splits the boundary part
+into transactions below 2^24. Contract logic is not expected to be affected (the tests in this repository pass
+under the same test implementation, apart from one gas test with a fixed gas limit): the source has no `transfer`
+or `send` of ETH (the only `.transfer(` is an ERC-20 transfer in `StakingPersonal`; `PayoutLib.send` is a library
+function using a low-level call), no `call{gas:}`, `CREATE2`, `DELEGATECALL` or `SELFDESTRUCT`; `Converter.payEth`
+forwards all remaining gas to the recipient, but first unwraps through WETH9's `withdraw`, which pays
+`Converter.receive` by `transfer` with the 2,300 stipend (`receive` is a single sender check, which fits today; if
+it ever did not, payouts in native ETH would revert and payouts in WETH would not, 3.11); there are only two
+`CREATE`s (`MarketFactory._store` for text and `new MarketMath()` in the `MarketsSplit` constructor); the only
+fixed gas amounts are `PriceOracle`'s static calls to Uniswap and Chainlink (3.7), which need less than half of
+them under the test implementation; `gasleft` is used only in `PriceOracle` and `Converter`. The contracts rely on
 Cancun transient storage (`tload`/`tstore` reentrancy locks); the target chain must support it.
 
 **Rationale.** This is a change to the Ethereum protocol, not a design choice of this protocol; the contracts are
 not upgradeable (WP Ch.9) and pay gas according to mainnet rules at and after deployment.
 
 **Impact.** The deployer (several times the cost, some transactions above 2^24, tools must support the new rules);
-market creators and traders (higher gas; creation of long-text markets above 2^24); front ends, wallets, RPCs and
-indexers (transactions above 2^24, EIP-7708 ETH transfer logs). Contract logic makes no fixed-gas transfers of its
-own; payouts in native ETH rely on WETH9's `withdraw` reaching `Converter.receive` within the 2,300 gas stipend.
+market creators, traders and stakers (higher gas; creation of long-text markets, and a catch-up over 33 waiting
+boundaries in one transaction, above 2^24); front ends, wallets, RPCs and indexers (transactions above 2^24, EIP-7708
+ETH transfer logs). Contract logic makes no fixed-gas transfers of its own; payouts in native ETH rely on WETH9's
+`withdraw` reaching `Converter.receive` within the 2,300 gas stipend.
 
 ### 3.14 The `nativeWrap` deployment parameter must be `true`; the `false` branch in `PayoutLib` remains but must not be used
 
@@ -1521,12 +1570,14 @@ vote being locked, governance failure) cannot be undone. The protocol's own shor
 liveness can be shorter (3.4). The order of actions in the same block is set by the block producer.
 
 **Rationale.** WP Ch.9: the protocol keeps only two administrative actions (stopping new markets and registering a
-new version's minting rights), with no pause and no emergency settlement. Results lock at the rule time without
-anyone sending a transaction, and the design assumes that nobody can control how Ethereum runs.
+new version's minting rights, which can be revoked while pending, 1.2), with no pause and no emergency settlement.
+Local and vote results lock at the rule time without anyone sending a transaction (a UMA result needs its delivery,
+4.2), and the design assumes that nobody can control how Ethereum runs.
 
 **Impact.** Participants who challenge, closing-challenge, commit, reveal, dispute on UMA or settle UMA assertions
-close to a deadline. Mitigated by 12- or 24-hour windows, permissionless challenges and disputes, reveals that
-others can send (`revealFor`), and a public salt derivation rule so users do not depend on one front end.
+close to a deadline. Mitigated by 12- or 24-hour windows, challenges open to everyone except a creator who did not
+report (4.4), disputes on UMA open to everyone (3.5), reveals that others can send (`revealFor`), and a public salt
+derivation rule so users do not depend on one front end.
 
 ### 4.2 Local results lock automatically on time, while a UMA result needs a delivery transaction; at the boundary, block ordering decides
 
@@ -1554,14 +1605,16 @@ local locking, and settlement and the lens reading the same result function.
 
 **Behavior.** The exit penalty uses the option's and the market's principal at the moment the transaction executes.
 Someone can buy a large amount on the opposing side just before a victim's exit, raising opposing principal, and
-withdraw after the exit; if the victim's side is then empty, that withdrawal is free and its reservation fully
-released (2.12). Example: 100 on each side; the attacker adds 10,000 to the other side, and A's exit of 100
-costs about 99.5 instead of about 69.3. Exits take an optional minimum net payout (`minNet`, 0 disables the
-check); buy-ins take no slippage parameter. Neither takes a deadline, so a pending transaction can execute much
-later against whatever state exists then. When several users exit in one block, earlier exits are cheaper than
-later ones (example: 990 against 10, ten exits of 99 each; the first pays 1.05%, the tenth 24.13%), and the block
-producer decides the order. Rushes to enter or exit when news breaks before `endTime` are exposed to ordering in
-the same way. Overpaid penalties go to the penalty pool and follow the final result.
+withdraw after the exit; if no other option then holds principal, that withdrawal is free and its reservation fully
+released (2.12). Example: 100 on each side; the attacker adds 10,000 to the other side, and A's exit of 100 costs
+about 99.5 instead of about 69.3. Exits take an optional minimum net payout (`minNet`, 0 disables the check);
+buy-ins take no slippage parameter. Neither takes a deadline, so a pending transaction can execute much later
+against whatever state exists then. When several users exit the same option in one block, the earlier of two equal
+exits normally costs less than the later one (example: 990 against 10, ten exits of 99 each; the first pays 1.05%,
+the tenth 24.13%), and the block producer decides the order. Rushes to enter or exit when news breaks before
+`endTime` are exposed to ordering in the same way. Overpaid penalties go to the penalty pool and follow the final
+result. A partial exit takes the same fraction out of every purchase made under the position key; it does not take
+the latest or the earliest purchase first.
 
 A buy-in names its market only by id. Ids are assigned in the order in which creation transactions are included,
 and any address can create a market with the same text, options and times as another, also by copying a creation
@@ -1585,28 +1638,29 @@ path independence for one person splitting an exit, not equal cost for different
 block; removing the difference would require changing the formula.
 
 **Impact.** Early exiters, especially with `minNet` 0, and later exiters in the same block. Front ends set
-`minNet` to the quoted net payout by default; penalties round up, so splitting does not pay. A buy-in sent for an
-id before that market exists can lose its principal in whatever market takes the id.
+`minNet` to the quoted net payout by default; penalties round up, so splitting an exit saves at most dust (8.4). A
+buy-in sent for an id before that market exists can lose its principal in whatever market takes the id.
 
 ### 4.4 Local reporting is first come, first served: racing for the report at hour 12, colliding challenges and copied reports
 
 **Behavior.** The report slot goes to the first transaction; once a report exists, further reports revert. For the
-first 12 hours only the creator can report; from that second on the creator cannot and anyone else can report as
-a backup reporter. A creator who did not report in the exclusive period cannot later challenge or closing-challenge.
-A challenge changes the published option, so if two honest users challenge with the same option at the same time
-only the first succeeds and the second reverts as "same as current". Closing challenges do not change the
-published option, so several users can closing-challenge with the same (different from published) option. Copying
-a pending correct report takes the report slot; the original sender can later only challenge or closing-challenge
-with that option if the published option changes. Being the reporter carries no extra share; each bond is one
-share.
+first 12 hours only the creator can report; from E+12h until E+108h the creator cannot report, and anyone else can,
+as a backup reporter. A creator who did not report in the exclusive period cannot later challenge or
+closing-challenge. A challenge changes the published option, so if two honest users challenge with the same option
+at the same time only the first succeeds and the second reverts as "same as current". Closing challenges do not
+change the published option, so several users can closing-challenge with the same (different from published)
+option. Copying a pending correct report takes the report slot; the original sender can later only challenge or
+closing-challenge with that option if the published option changes. Being the reporter carries no extra share; each
+bond is one share.
 
-**Rationale.** WP Ch.4's mutual-exclusion rule: the same answer cannot be staked repeatedly, to prevent resetting the
-timer or inflating counts. The creator's exclusion after the exclusive period follows the whitepaper's "anyone
-except the creator". Back-and-forth challenges are allowed as written.
+**Rationale.** WP Ch.4's mutual-exclusion rule: no bond can be posted on the answer published at that moment, to
+prevent resetting the timer or inflating counts. The creator's exclusion after the exclusive period follows the
+whitepaper's "anyone except the creator". Back-and-forth challenges are allowed as written.
 
 **Impact.** Honest reporters who want a bond share on the correct option; creators who come online after 12
-hours. A front-run reporter loses only gas; wrong reporters' bonds go to the correct side; shares are split equally
-per 100 bond regardless of order.
+hours. A front-run reporter loses only gas; wrong reporters' bonds go to the correct side (to the treasury if
+nobody backed the result, 2.2; refunded on governance failure, except the 100 the creator paid at creation, 2.4);
+shares are split equally per 100 bond regardless of order.
 
 ### 4.5 Voting eligibility: the 3-day lookback point moves with every increase; after a new version takes effect there is an additional cap
 
@@ -1655,12 +1709,13 @@ staked are re-scheduled for later stakers as one entry, plus at most one more fo
 that time.
 
 **Rationale.** WP Ch.5: 40% of protocol fees flows continuously to the staking pool, implemented as linear
-release. Linear release makes timing unprofitable and prevents a flash loan from taking an injection in one
-transaction; staking and claiming in the same transaction yields 0; releases while nobody is staked do not go
-entirely to the first staker to return.
+release. Linear release pays only for the time staked during the release and prevents a flash loan from taking an
+injection in one transaction; staking and claiming in the same transaction yields at most dust; releases while
+nobody is staked are spread over another 30 days instead of going at once to the first staker to return.
 
 **Impact.** Long-term stakers share dividends that have arisen but are not yet injected, or are being released,
-with newcomers. Mitigated by the 30-day linear release and zero yield within a single transaction.
+with newcomers. Mitigated by the 30-day linear release, and because staking and claiming within a single
+transaction yields at most dust.
 
 ### 4.7 Rewards, penalties, locks and dividend releases are aligned to 24-hour period boundaries
 
@@ -1678,10 +1733,10 @@ period origin `U0`:
   votes until the reveal phase of its market has ended and its empty ballot is classified;
 - early termination of scans is correct only because the period length is a constant 24 hours.
 
-**Rationale.** Second-precise alignment would make processing unbounded; whole-day alignment keeps catch-up
-constant without shortening the 30 days. Starting the zero-dividend penalty at an earlier boundary would deduct
-before the verdict, which could not be recovered later. Global boosts are summarized per day so that personal and
-global accounts match once a whole day is in.
+**Rationale.** Second-precise alignment would make processing unbounded; whole-day alignment limits catch-up to the
+days since the last staking-side transaction (5.6) without shortening the 30 days. Starting the zero-dividend
+penalty at an earlier boundary would deduct before the verdict, which could not be recovered later. Global boosts
+are summarized per day so that personal and global accounts match once a whole day is in.
 
 **Impact.** Voters: a wrong vote's lock lasts 31 to 33 days from the commit and ends 30 to 31 days after the
 result, and boosts or penalties start up to 24 hours after the result. On governance failure revealed voters are
@@ -1695,7 +1750,8 @@ duration (times are 40 bits); once created, text, options and times cannot be ch
 canceled. If `endTime` is before the outcome can be known, the exclusive period, the backup period and even the
 vote may finish before the result exists; if it is after the event, buy-ins stay open after the result is known.
 From `endTime` buy-ins and exits close and the creator can report. A market can last decades, with the 100 bond
-and all buy-ins locked until resolution (the 50 fee goes to the treasury at creation).
+locked until resolution, and every buy-in too unless it is exited before `endTime`, normally at the exit penalty
+(the 50 fee goes to the treasury at creation).
 
 `Outcome` and `SovereignVoting` read the clock as a 40-bit value and store deadlines in 40 bits, so the timeline
 does not work as described for a market whose `endTime` lies within 168 hours of 2^40 seconds (about the year
@@ -1707,26 +1763,25 @@ the markets described in this paragraph the timeline of WP Ch.4, including the 1
 followed.
 
 **Rationale.** Buy-in close, exit close and event expiry are the same moment; requiring `endTime` after opening
-guarantees a trading period. The whitepaper sets no duration limit, so none is imposed. WP Ch.1 handles late money
-with "money cannot buy past seconds".
+excludes a market without a trading period (one shorter than 12 seconds may contain no block). The whitepaper sets no
+duration limit, so none is imposed. WP Ch.1 handles late money with "money cannot buy past seconds".
 
 **Impact.** Buyers and reporters (a market may enter reporting before the result can be known); the creator's own
 100 bond. Mitigated by Class A Void terms, which apply on all three paths (WP Ch.8); challenges and the vote can
-switch to Void; governance failure refunds in full.
+switch to Void; governance failure refunds all buy-ins in full and all local bonds except the creator's 100 (2.4).
 
 ### 4.9 All windows are half-open; an endpoint second belongs to the next phase or to the locked side
 
 **Behavior.** Reports within 12 hours of E are creator-only, backup from hour 12, closed from hour 108;
 challenges close at hour 108; closing challenges run in [E+108h, E+120h) and require a report before E+108h (a
-precondition the whitepaper does not state; see 8.1); UMA requests run in [E+48h, E+120h); UMA results
+precondition the whitepaper does not state; see 8.1); UMA requests run in [E+48h, E+120h); confirming UMA results
 delivered at or after hour 120 are late; a local verification window locks at its deadline second, so a challenge
 must land strictly before it; from E+168h the vote result is read; commits run in [E+120h, E+144h) and reveals in
 [E+144h, E+168h); buy-ins run in [opening, `endTime`) and exits require a time before `endTime`. Weight does not
 grow within one timestamp, and buy-ins in the same block get the same entry reading regardless of order. Stake
 checkpoints in the same second overwrite the last entry; the lookback is strictly earlier, so the exact lookback
-second does not count. Early Rewards unlock in whole 30-day periods from the second the phase ends, with no
-partial periods; the Ecosystem Fund's first tranche is released in the deployment second and one more every full
-30 days.
+second does not count. Early Rewards unlock in whole 30-day periods from the second the phase ends, with no partial
+periods; the Ecosystem Fund's first tranche is released in the deployment second and one more every full 30 days.
 
 **Rationale.** All intervals are half-open with endpoints on the locked side, so each rule is implemented in one
 place and a lock, once true, is never reversed. The time unit is the block timestamp's second.
@@ -1746,8 +1801,10 @@ the part below; markets settled after the line (the phase has ended) get 0. Sett
 calling `settle`, or a claim settling along the way; a batch claim settles unsettled markets in order of first
 appearance), and same-block order is set by the block producer. Cumulative minting includes treasury and team
 shares, but only the 80% for traders, creators and promoters accrues Early Rewards. The phase ends in the
-settlement that brings cumulative minting to 1 billion, and unlocking counts from that second; without it nothing
-unlocks. Markets with no reservation, or with zero winning weight and therefore no minting, do not call `allocate`.
+settlement that brings cumulative minting to 1 billion (if a minter registered later reaches it without calling
+`allocate`, at the next `allocate` or `markStageEnd`, 2.24), and unlocking counts from that second; without it
+nothing unlocks. Markets with no reservation, or with zero winning weight and therefore no minting, do not call
+`allocate`.
 
 **Rationale.** WP Ch.6 defines the early phase as ending when cumulative market minting reaches 1 billion, so
 booking must happen at the moment of minting to know where the line is. Early Rewards depend only on cumulative
@@ -1784,21 +1841,21 @@ whitepaper sets no duration limit, so none is imposed.
 settlement views revert for that market, and a downcast would write a wrong value silently. Bounded by the capacity
 check, 40-bit timestamps, the real asset supply and the minting allowance.
 
-### 5.2 Rounding favors paying less; remainders and tokens sent by mistake stay in the contracts, except that DAI and WETH sent to the staking ledger become dividends and tokens sent to the Ecosystem Fund can be swept
+### 5.2 Payouts in the markets round down; remainders and tokens sent by mistake stay in the contracts, except that DAI and WETH sent to the staking ledger become dividends and tokens sent to the Ecosystem Fund can be swept
 
-**Behavior.** Every division rounds down: each fee share, the four minting shares, winners' profit and $UNRIG, bond
-shares, promoter shares and Early Rewards (5.16); the fee remainder joins distributable profit; the creator's
-promoter deduction rounds up and is then capped, so the creator receives a few smallest units less. Unminted
-reservations are released to the global allowance at settlement. Each market pool has a cap "cumulative payouts ≤
-this market's pool", beyond which payouts revert. Division remainders stay in `MarketsSplit`; there is no sweep
-function. For $UNRIG these remainders are minted tokens: settlement mints the traders' 70% and the creator's 10%
-(the `mintVault` part, which includes what promoters receive) to `MarketsSplit`, and the remainders of the $UNRIG
-claims paid from that part stay there. The only remainder of market minting that is not minted is the one left when
-the mint is split into the four shares; it is released to the global allowance with the rest of the reservation.
-The source comments on the `Paid` event and the `Role` enum say that remainders are not minted, which for $UNRIG
-holds only for that remainder. The `mint` field of the `Settled` event is the amount before the four minting shares
-are rounded down, so the amount actually minted is 0 to 3 wei lower; `Token.minted()` and the sum of the
-`MarketMinted` events give the exact figure.
+**Behavior.** Every division of a payout rounds down: each fee share, the four minting shares, winners' profit and
+$UNRIG, bond shares, promoter shares and Early Rewards (5.16); the exit penalty rounds up (8.4); the fee remainder
+joins distributable profit; the creator's promoter deduction rounds up and is then capped, so the creator receives
+a few smallest units less. Unminted reservations are released to the global allowance at settlement. Each market
+pool has a cap "cumulative payouts ≤ this market's pool", beyond which payouts revert. Division remainders stay in
+`MarketsSplit`; there is no sweep function. For $UNRIG these remainders are minted tokens: settlement mints the
+traders' 70% and the creator's 10% (the `mintVault` part, which includes what promoters receive) to `MarketsSplit`,
+and the remainders of the $UNRIG claims paid from that part stay there. The only remainder of market minting that
+is not minted is the one left when the mint is split into the four shares; it is released to the global allowance
+with the rest of the reservation. The source comments on the `Paid` event and the `Role` enum say that remainders
+are not minted, which for $UNRIG holds only for that remainder. The `mint` field of the `Settled` event is the
+amount before the four minting shares are rounded down, so the amount actually minted is 0 to 3 wei lower;
+`Token.minted()` and the sum of the `MarketMinted` events give the exact figure.
 
 - Tokens transferred directly to any deployed contract other than `StakeLedger` and `EcosystemFund`, and tokens
   other than DAI and WETH transferred to `StakeLedger`, belong to no pool and cannot be recovered. This also
@@ -1811,32 +1868,38 @@ are rounded down, so the amount actually minted is 0 to 3 wei lower; `Token.mint
   `StakeLedger` is credited, at the next permissionless injection, as dividends to all stakers.
 - The Ecosystem Fund is also an exception: surplus $UNRIG on its balance can be taken out only by the operator
   through `sweep`, up to the surplus (1.16); dividend assets in the fund leave through `sweep` without a cap.
-- On the staking side, remainders carry over to the next division or stay in the user's entitlement.
+- On the staking side, remainders carry over to the next division or stay in the user's entitlement; a dividend claim reverts
+  with `NothingToClaim` while less than one smallest unit of each asset is owed.
 
 **Rationale.** A remainder is what is left after every entitlement has been assigned; nobody is entitled to it, so
 the whitepaper's promise that entitlements stay claimable (WP Ch.2) is kept. Adding a sweep entry, a remainder
 ledger and a role for these per-item remainders (a market's total grows with its number of claim items), plus extra
 gas for every claim item, is not worth it.
-In the markets, every payout item is rounded down from the weights that the contracts have computed, so nobody
-receives more than the share that those weights give, and entitlements do not depend on claim order. The weights
-themselves come from accumulators that are rounded at every update; where the principal on the other options is
-dust, they can differ from the whitepaper's exact weights by any proportion (2.18). A partial exit also rounds:
-the weight that leaves with the exited part is rounded down, so the remaining position keeps up to one unit more
-than its exact pro-rata weight, and never more than it had (2.18). On the staking side the
-remainder of each division among stakers is carried forward and divided again at the weights in force at that
-time, so a single account can receive a dust amount more than its exact share (from this carry-over, at most
-about 5e7 wei in tests, i.e. 5e-11 DAI or WETH); the total paid never exceeds what was credited. Market pools are
-derived from the ledger, not from contract balances, so outside balances cannot make a market pool pay more; a
-sweep would need a configurable destination, a new mechanism and a new privilege. The staking pool, by contrast,
-distributes whatever its balance holds beyond outstanding entitlements, so anyone can add to the dividends; this
-cannot make it pay more than its balance.
+In the markets, every division of a payout rounds down from the weights that the contracts have computed, so nobody
+receives more than the share of the distributable amount that those weights give, and entitlements do not depend on
+claim order. The weights themselves come from accumulators that are rounded at every update, so a share can differ
+from the one computed with exact weights. In tests with USDC-denominated markets the profit of a position differed
+by a few hundred thousand smallest units in a market of 1,000,000 and by about 1.2e11 smallest units (1.2e-7) in a
+market of 1,000,000,000, and its $UNRIG by about eight times as many units (its Early Rewards, 6.25 per $UNRIG, by
+about fifty times as many). The difference is larger in larger markets and with many more trades, and where the
+principal on the other options is dust the weights can differ from the whitepaper's exact weights by any
+proportion (2.18). A partial exit also rounds: the weight that leaves with the exited part is rounded down, so the
+remaining position keeps up to one unit more than its exact pro-rata weight, and never more than it had (2.18). On
+the staking side the remainder of each division among stakers is carried forward and divided again at the weights
+in force at that time, so a single account can receive a dust amount more than its exact share (from this
+carry-over, in tests at most about 8e7 wei, i.e. 8e-11 DAI or WETH, with stakes of up to 10 million per account,
+and about 3.5e10 wei, i.e. 3.5e-8, with nearly the whole supply staked); the total paid never exceeds what was
+credited. Market pools are derived from the ledger, not from contract balances, so outside balances cannot make a
+market pool pay more; a sweep would need a configurable destination, a new mechanism and a new privilege. The
+staking pool, by contrast, distributes whatever its balance holds beyond outstanding entitlements, so anyone can
+add to the dividends; this cannot make it pay more than its balance.
 
-**Impact.** In the markets, each item pays less than one smallest unit short of the share that the computed
-weights give (the creator's promoter deduction a few units); how computed weights can differ from exact weights
-is described in 2.18; remainders and tokens sent by mistake to the contracts above stay there forever; DAI or
-WETH sent by mistake to `StakeLedger` goes to stakers; $UNRIG sent to the fund can only be returned by its
-operator. Each market's three pools have cumulative payout caps; the staking side checks that payouts do not
-exceed credits.
+**Impact.** In the markets, each item falls short of the share that the computed weights give by less than three
+smallest units (its Early Rewards, which are at most 6.25 times a $UNRIG amount that is itself rounded down, by
+less than fifteen); how computed weights can differ from exact weights is described in 2.18; remainders and tokens
+sent by mistake to the contracts above stay there forever; DAI or WETH sent by mistake to `StakeLedger` goes to
+stakers; $UNRIG sent to the fund can only be returned by its operator. Each market's three pools have cumulative
+payout caps; the staking side checks that payouts do not exceed credits.
 
 ### 5.3 $UNRIG reservations are a global, first-come resource held for the life of a market
 
@@ -1854,15 +1917,16 @@ A buy-in whose reservation was truncated or zero therefore gets the same $UNRIG,
 reservation, and if its option loses, the winners of the market and the other recipients of its minting get less.
 
 **Rationale.** WP Ch.6: when the global allowance is short, new buy-ins proceed with a smaller reservation, and
-with no allowance at all they proceed without one; actual minting is never more than 10 times the profit pool.
-Exits release only the reservation matching the net payout; the part matching the penalty stays in the market.
+with no allowance at all they proceed without one; actual minting is never more than 10 times the profit pool,
+valued at the price the contract used at each buy-in (for ETH the lower of two sources, 3.7). Exits release only
+the reservation matching the net payout; the part matching the penalty stays in the market.
 
 **Impact.** The winning traders, creator, promoters, treasury and team of a market receive less or no $UNRIG when
 buy-ins on its losing options were made while the allowance was exhausted or, in an ETH market, while a price
 source was unavailable (3.7). Funds are not affected. Exits release their part and settlement releases everything;
 holdings are public (`heldOf`, `available`); settlement is permissionless and claims settle along the way.
 
-### 5.4 Promoter accounting requires finalizing each option (up to 254 transactions); claims are made per position key
+### 5.4 Promoter accounting requires finalizing each option (up to 254 calls); claims are made per position key
 
 **Behavior.** In a market with a real promoter (the promoter is not the buyer; a creator acting as promoter counts),
 every option that was bought must be finalized once, permissionlessly (`finalizeOption`), after the market ends.
@@ -1878,39 +1942,40 @@ constant gas regardless of the number of options; promoters with many items can 
 
 **Rationale.** Using the closed-form integral as denominator would not equal, as an integer, the sum of promoter
 weights computed with the same rounding, so the shares could sum to more than 1 and the last claimant would be
-short. Folding finalization into settlement would loop over options; with many options it would exceed the
-transaction gas limit, and dust in every option could make a normal market impossible to settle. Claims are per item
-so that users who bought in many small pieces are not pushed past the block gas limit.
+short. Folding finalization into settlement would loop over options, so dust in many options would make the
+settlement of a normal market much more expensive (measured with 254 options: about 6.8 million gas for both in one
+transaction, against about 0.5 million for the settlement alone). Claims are per item so that users who bought in
+many small pieces are not pushed past the block gas limit.
 
 **Impact.** Creators (for the promoter deduction) and promoters in promoted markets wait until every bought option
 is finalized; whoever sends finalizations first pays the gas. Each call finalizes one option. Measured as separate
 transactions, the first finalization of a market costs about 104,000 gas and each later one about 64,000 (at most
-about 122,000 for a single finalization), so finalizing all 254 options of a dusted market costs about 16.2 million
-gas in total over 254 transactions. The highest figures measured are for options that received no reservation and
-were last bought in the second of the market's first buy-in: about 81,000 for each later finalization and about
-20.6 million in total. Other claims are unaffected; `previewClaim` shows "not ready"; claims can be
-batched or split.
+about 122,000 for a single finalization), so finalizing all 254 options of a dusted market in separate transactions
+costs about 16.3 million gas in total; a contract can make all the calls in one transaction. The highest figures
+measured are for options that received no reservation and were last bought in the second of the market's first
+buy-in: about 81,000 for each later finalization and about 20.6 million in total over 254 transactions. Other
+claims are unaffected; `previewClaim` shows "not ready"; claims can be batched or split.
 
 ### 5.5 Ballot classification on the staking side has a budget and stop points, and some operations revert until classification catches up; the worst-case classification cost is not bounded
 
 **Behavior.** The staking side classifies expired voting tickets in batches, with a per-transaction budget; when
-the budget runs out it stops at a stop point. While stopped, staking, unstaking and increased commits revert with
-`ClassifyFirst` and a separate classification transaction is needed first; dividend claims pay only up to the stop
-point. Classification is permissionless. Within one period key, each classified ticket rescans the unexpired
-tickets of that key without consuming budget, so the worst case within a key is on the order of "expired ×
-unexpired". The number of tickets under a key is unbounded (one per market whose result falls in that period).
-The `LensStake` pending count pages over keys but walks all tickets within a key. While some tickets of a key have
-expired and others have not (at most 24 hours, because all tickets of one key expire within the same period), each
-unexpired ticket adds about 5,000 gas (two cold storage reads) to a call that classifies that account's tickets
-(`stake` classifies only while stopped) and walks past it, even with a budget of 0; a call stops earlier only at an
-expired ticket for which it has no budget left, and once the expired tickets are classified every such call walks
-past all the unexpired ones. An `unstake` that walks past 1,000 such tickets costs about 5.1 million gas; from about
-3,350 tickets a call that walks past all of them does not fit in the 2^24 limit until those tickets expire. That
-is the case for a call that classifies the last expired ticket lying ahead of them, or one lying behind them, and,
-when no expired ticket is left unclassified ahead of them, for `unstake`, a dividend claim and any classification
-of that account; a raised vote commit, which
-reaches the staking side through nested calls, somewhat earlier. Such tickets come only from the account's own
-votes; once all of them have expired, classification proceeds in batches.
+the budget runs out it stops at a stop point. While stopped, staking, unstaking and new or increased commits first
+classify with their own budget; if that does not clear the stop, they revert with `ClassifyFirst` and a separate
+classification transaction is needed; dividend claims pay only up to the stop point. Classification is
+permissionless. Within one period key, each classified ticket rescans the unexpired tickets of that key without
+consuming budget, so the worst case within a key is on the order of "expired × unexpired". The number of tickets
+under a key is unbounded (one per market whose result falls in that period). The `LensStake` pending count pages
+over keys but walks all tickets within a key. While some tickets of a key have expired and others have not (at most
+24 hours, because all tickets of one key expire within the same period), each unexpired ticket adds about 5,000 gas
+(two cold storage reads) to a call that classifies that account's tickets (`stake` classifies only while stopped)
+and walks past it, even with a budget of 0; a call stops earlier only at an expired ticket for which it has no
+budget left, and once the expired tickets are classified every such call walks past all the unexpired ones. An
+`unstake` that walks past 1,000 such tickets costs about 5.2 million gas, and from about 3,320 tickets a call that
+walks past all of them without classifying any does not fit in the 2^24 limit until those tickets expire. A call
+that classifies an expired ticket lying behind them costs about 6,100 gas for each of them and no longer fits from
+about 2,800. A new or raised vote commit, which reaches the staking side through nested calls, stops fitting
+somewhat earlier than an `unstake` with the same budget. Such tickets come only from the account's own votes; once
+all of them have expired, classification proceeds in batches.
 
 **Rationale.** Otherwise the contract would need stake history, or would have to pay in advance amounts that might
 later need to be returned; stopping guarantees that classification only adds and never overpays. Nothing is lost,
@@ -1918,14 +1983,14 @@ only delayed. The entry is permissionless, but the design does not depend on oth
 exact count from `LensStake` for free.
 
 **Impact.** Stakers with many votes and a backlog of tickets may need a separate classification transaction before
-staking, unstaking or increasing a commit (the commit window is 24 hours), and dividend claims are delayed while
-stopped. Classification can be split across transactions; previews do not revert with `ClassifyFirst` but report the
-stop point; there is a pending-count view.
+staking, unstaking, committing to a vote or increasing a commit (the commit window is 24 hours), and dividend claims are
+delayed while stopped. Classification can be split across transactions; previews do not revert with `ClassifyFirst` but
+report the stop point; there is a pending-count view.
 
 ### 5.6 Catch-up of the global staking ledger: boundary advancement and the release-schedule cursor
 
-**Behavior.** Every staking-side write (stake, unstake, claim, classify, increased commit) processes all pending
-period boundaries in the same transaction. Boundaries are marked only by votes; each step reads
+**Behavior.** Every staking-side write (stake, unstake, claim, classify, new or increased commit) processes all
+pending period boundaries in the same transaction. Boundaries are marked only by votes; each step reads
 `SovereignVoting`'s per-period totals and writes the global ledger. When boundaries exist, anyone can advance them
 in pieces with the permissionless `advance(n)`, which also moves the release-schedule cursor to that boundary. The
 stretch after the last boundary (or the whole time when there are no boundaries because nobody voted) cannot be
@@ -1935,28 +2000,27 @@ with the number of periods with entries since the last staking-side transaction,
 entry read stays in memory for the rest of the call. Boundary catch-up is at most 33 boundaries. Measured with all
 storage cold, `advance` alone over 32 pending boundaries costs about 5.2 million gas. The most expensive single
 transaction measured after 41 days without any staking-side transaction is a `SovereignVoting` commit by an account
-with 34 keys inside the scan and on the slow settlement path: about 11.7 million gas, about 70% of the 2^24
-per-transaction limit. After 400 days without any staking-side transaction, with one injection of each of the two
-assets per day, the first transaction of a similar account (voted every day for 37 days, then unstaked down to its
-locked amount) costs about 14.2 to 14.6 million gas if nobody has brought the global ledger up to date before it
-(about 12.6 to 13 million with injections of one asset only). About 6.2 to 6.6 million of that is the account's own
-settlement, which cannot be split; the rest is the global ledger's catch-up, which anyone can perform beforehand
-(`advance` for the period boundaries, then a staking-side transaction from another account). After about 600 such
-days for a vote commit and about 690 for an `unstake` or a classification (nearly twice as many with injections of
-one asset only), that account's own first transaction exceeds the limit, while `advance` and a transaction by an
-account with little history still fit; once those have been sent, the heavy account's transaction costs about 6.2
-to 6.6 million again. The point at which no transaction fits is given in MT-02. Withdrawing
-and reducing commits do not go through this synchronization. If the scan exceeds the transaction gas limit, the
-staking side stops permanently; see MT-02.
+that had cast a right and a wrong vote on each of 37 days and then unstaked everything not locked: about 12.2
+million gas, 72.8% of the 2^24 per-transaction limit. After 400 such days, with one injection of each of the two
+assets on every day, the first transaction of that account costs about 15 million gas if nobody has brought the
+global ledger up to date before it; in tests a commit by it no longer fits after about 540 such days, and its
+claims and unstakes no longer fit after about 630. Anyone can take the work over beforehand: `advance` for the
+period boundaries, a staking-side transaction for an address without voting history for the rest of the global
+ledger, and `classifyBallots` for the account's own ballots, one or a few per call (measured: about 5.9 million gas
+for the most expensive call, which cannot be split further); after that the account's own transactions cost at
+most about 0.6 million gas in tests, also after 700 days. With 33 boundaries waiting, one call alone no longer fits
+from about 1,280 such days on, even for an address without voting history; the point at which no transaction fits
+after `advance` is given in MT-02. Withdrawing and reducing commits do not go through this synchronization. If the
+scan exceeds the transaction gas limit, the staking side stops permanently; see MT-02.
 
 **Rationale.** Each non-empty boundary must write the accumulator at least once and re-inject in time order;
 postponing would make results depend on processing progress. 33 = 30 days + 48 hours of governance + 1. Advancing in
-pieces and in one step gives identical results to the smallest unit. Other people's numbers of users, cases and
-injections do not change anyone's gas (multiple injections in one period merge into one entry).
+pieces and in one step gives identical results to the smallest unit. Within one period, other people's numbers of
+users, cases and injections do not change anyone's gas (multiple injections in one period merge into one entry).
 
 **Impact.** After a long time with no staking-side activity, the first staking-side transaction (including a
 `SovereignVoting` commit) pays the catch-up gas. Boundaries can be advanced with `advance(n)`; anyone can call the
-classification entry; in normal use every increased commit synchronizes once.
+classification entry; in normal use every new or increased commit synchronizes once.
 
 ### 5.7 Some contracts read other contracts' storage at hard-coded slots, including on the voting write path
 
@@ -2152,8 +2216,8 @@ version is not expected to work then.
 **Rationale.** Widths follow supply or economic cost. The limit of 30 boost keys is the limit of whole-day buckets,
 not of correct votes, from which the multiplier bound 1 + 99 × 30 follows.
 
-**Impact.** Promoter registration could in an extreme case be exhausted (2^32 registration transactions); other
-counters are unreachable within supply.
+**Impact.** Promoter registration could in an extreme case be exhausted (2^32 registrations; a contract can make about
+200 of them in one transaction); other counters are unreachable within supply.
 
 ### 5.13 The period origin `U0` is checked only against an upper bound; a future value makes the staking side and the vote revert
 
@@ -2161,10 +2225,10 @@ counters are unreachable within supply.
 must be equal in all four. The constructors of `StakeLedger`, `StakeFund` (through `StakingBase`) and `StakeVote`
 check only an upper bound (at most 2^40 − 1 + 168 hours); `SovereignVoting` checks nothing. The release schedule
 computes "now − U0" with checked subtraction, which reverts while `U0` is in the future: staking, unstaking,
-dividend claims, classification and increased commits all revert, and so do commits in Community Sovereign Voting
-(injections, withdrawals and reduced commits are unaffected). The deployment check confirms that the four values
-are equal, not that `U0` is not later than deployment. `U0` must also be a multiple of 12 on mainnet (MT-03),
-which neither the contracts nor the deployment check verify.
+dividend claims, classification and new or increased commits all revert, and so do commits in Community Sovereign
+Voting (injections, withdrawals and reduced commits are unaffected). The deployment check confirms that the four
+values are equal, not that `U0` is not later than deployment. `U0` must also be a multiple of 12 on mainnet
+(MT-03), which neither the contracts nor the deployment check verify.
 
 **Rationale.** `U0` sets where period boundaries fall; it remained a constructor parameter when time scaling was
 removed.
@@ -2224,9 +2288,10 @@ part of it keeps less weight than the early buy-in alone had accrued.
   by 100 rounded down; beyond a cumulative 5 billion it is truncated to the remainder without reverting. At claim
   time `payClaims` books each $UNRIG debit item as floor(debit × the market's Early Rewards ÷ the market's $UNRIG
   credited) to the claimant (`earlyTotal` in the receipt), without minting.
-- Consecutive items of the same role in the same market are merged before rounding. Interleaving markets A, B, A in
-  one batch, or claiming over several transactions, changes the number of roundings; the total can only be lower,
-  by less than one smallest unit per debit item. Previews use the same merge rule, so `earlyTotal` matches.
+- Within a run of consecutive items of the same market, all items of the same role are merged before rounding, also
+  when items of other roles stand between them. Interleaving markets A, B, A in one batch, or claiming over several
+  transactions, changes the number of roundings; the total can only be lower, by less than one smallest unit per
+  debit item. Previews use the same merge rule, so `earlyTotal` matches.
 - Rounding remainders, and Early Rewards matching $UNRIG that nobody claims, stay in `EarlyRewards` as booked to the
   minter but not credited to anyone; they have no exit and count against the 5 billion cap. Credits never exceed
   the minter's holding, so truncation events do not occur normally.
@@ -2236,12 +2301,13 @@ part of it keeps less weight than the early buy-in alone had accrued.
 - The market crossing the 1 billion line counts only the part below it (4.10); later markets get 0.
 
 **Rationale.** WP Ch.6: 6.25 Early Rewards per 1 minted, unlocked in 12 equal monthly parts. Booking first and
-minting at unlock keeps supply and circulation limited to unlocked tokens and keeps lock logic simple. Rounding only
-toward paying less, as in the markets (5.2).
+minting at unlock keeps supply and circulation limited to unlocked tokens and keeps lock logic simple. Every rounding
+is toward paying less, as for every payout in the markets (5.2).
 
-**Impact.** Traders, creators and promoters receive a few smallest units less Early Rewards per claim item; those
-who claim after the phase ends receive the unlocked fraction at that time. `EarlyRewards.accountOf` returns
-credited, unlocked, claimed and claimable amounts; `previewClaim` gives the `earlyTotal` each claim will book.
+**Impact.** Traders, creators and promoters receive a few smallest units less Early Rewards per claim item (less
+than fifteen, 5.2); those who claim after the phase ends receive the unlocked fraction at that time.
+`EarlyRewards.accountOf` returns credited, unlocked, claimed and claimable amounts; `previewClaim` gives the
+`earlyTotal` each claim will book.
 
 ### 5.17 Some source comments and NatSpec describe the code imprecisely; the deployed code determines behavior
 
@@ -2406,9 +2472,11 @@ addresses were permanently ruled out as product decisions.
 ends; once a wrong result locks, the side it favors gains and the other loses; funds sent by mistake stay in the
 contracts, except as 5.2 describes. Non-upgradeability removes the path of moving funds with an admin key. Exits
 are bounded: any position can exit before the market ends (paying the penalty); every market reaches finality by
-hour 168 after expiry, with full refunds if all three paths fail; settlement is permissionless; entitlements remain
-claimable forever (WP Ch.2); unstaking is limited only by votes in use, locks and pending classification. Stopping
-new markets prevents new exposure, and users can migrate to a new version.
+hour 168 after expiry, with full refunds of buy-ins if all three paths fail; settlement is permissionless;
+entitlements remain claimable forever (WP Ch.2; for dividends see MT-02); unstaking is limited only by votes in
+use, locks, pending classification and, after very long idle times or with thousands of votes in one period, the
+transaction gas limit (5.5, 5.6, MT-02). Stopping new markets prevents exposure through new markets, not new
+buy-ins in existing ones, and users can migrate to a new version.
 
 ### 6.2 Version migration: a new version's code is not bound by the old one; versions share the minting allowance; old minting rights cannot be revoked
 
@@ -2420,8 +2488,9 @@ Early Rewards (5 billion) and the Ecosystem Fund (2.5 billion) are outside this 
 accounting is open to every effective minter (1.17), and the early phase ends on all versions' combined market
 minting. Old versions' minting rights are permanent, and stopping new markets does not stop reservations for
 buy-ins in existing markets; a defective minting path in one version can only run out with its existing markets
-and cannot be cut off. Each old market's reservation is released only when someone settles it (or a claim settles
-it). Each minter can release only its own reservations. Nothing guarantees that each version has its own `Admin`.
+and cannot be cut off. What exits have not released of an old market's reservation is released only when someone
+settles it (or a claim settles it). Each minter can release only its own reservations. Nothing guarantees that each
+version has its own `Admin`.
 
 **Rationale.** WP Ch.9 keeps stopping new markets and registering minting rights for future migrations. Each
 version is a complete set of contracts; apart from the token, `EarlyRewards` and the Ecosystem Fund, versions do not
@@ -2443,15 +2512,17 @@ fixed per version at deployment.
 
 **Rationale.** With a fixed UMA adapter, changing the arbitration source moves from "immediately, all markets" to
 "from the next version, new markets only". The cost of fixed treasury and team addresses is described in
-1.6. If UMA fails, markets still resolve by hour 168 without sending money to the wrong place; if the PSM
-charges fees or halts, the USDC route closes and DAI keeps working. No duration limit is imposed because market
-creation is open to everyone (WP Ch.3) and the whitepaper sets none.
+1.6. If UMA stops giving results, markets still resolve by hour 168 through local reporting, the vote or governance
+failure, with the risks described in 2.1 and 2.6 (a wrong result from UMA, or a UMA that no longer accepts
+disputes, is covered in 3.2 and 3.5); if the PSM charges a fee or halts in one direction, the USDC route closes in
+that direction and DAI keeps working. No duration limit is imposed because market creation is open to everyone (WP
+Ch.3) and the whitepaper sets none.
 
-**Impact.** Traders and bond holders in long-dated old markets: if UMA fails only local reporting and the vote
-remain; if an ETH market's price sources fail buy-ins reserve nothing; if the USDC route closes only DAI works;
-the treasury and team receive nothing if their multisigs fail. Every market reaches finality by hour 168
-(including Void and full refunds on governance failure); the DAI route always works; stopping new markets in an
-old version prevents new long-dated markets.
+**Impact.** Traders and bond holders in long-dated old markets: if UMA stops giving results only local reporting
+and the vote remain; if an ETH market's price sources fail buy-ins reserve nothing; if the USDC route closes only
+DAI works; the income of the treasury and the team goes to addresses nobody controls if their multisigs fail
+(1.6). Every market reaches finality by hour 168 (including Void and full refunds of buy-ins on governance
+failure); the DAI route always works; stopping new markets in an old version prevents new long-dated markets.
 
 ### 6.4 After a new minter takes effect, voting allowances in the old version's markets are capped
 
@@ -2510,10 +2581,11 @@ cannot touch those who did not move. When an old market gets zero votes or a tie
 refunds principal (WP Ch.5).
 
 **Impact.** Traders and bond holders in old markets that reach the vote: a few large old-pool stakers may decide,
-or the market ends in governance failure with full refunds. Passive stakers who do not migrate see dividends shrink
-with old markets. Early votes in a new version have a thin pool. Mitigated by local reporting and UMA before the
-vote, the 3-day lookback and the per-address cap of one tenth of the lookback balance per market (limits per
-address at a single point in time, 4.5), commit-reveal, the Void option and full refunds on governance failure.
+or the market ends in governance failure with full refunds of buy-ins. Passive stakers who do not migrate see
+dividends shrink with old markets. Early votes in a new version have a thin pool. Mitigated by local reporting and
+UMA before the vote, the 3-day lookback and the per-address cap of one tenth of the lookback balance per market
+(limits per address at a single point in time, 4.5), commit-reveal, the Void option and full refunds of buy-ins on
+governance failure.
 
 ### 6.6 Old and new versions can both be open for market creation; stopping is manual and reversible, and has to be ordered against the new version's effective time
 
@@ -2526,8 +2598,9 @@ effective and open) leaves a period, from the stop until the new version is effe
 version can create markets unless the old one is reopened; if the old version is stopped no later than the new
 version's registration, this period lasts at least 168 hours. In the normal order both versions are open for a
 while, and migration is not a one-way commitment. The first version's genesis
-minter is effective when the token is deployed. The 168 hours are the only notice period, and stake locked for
-wrong votes (30 to 31 days) or in use by ongoing votes cannot be unstaked within it.
+minter is effective when the token is deployed. The 168 hours are the only notice period; stake locked for wrong
+votes (until 30 to 31 days after the result) or in use by ongoing votes cannot be unstaked before the lock or the
+vote ends, which can be after the 168 hours.
 
 **Rationale.** Without the effective-time gate, every buy-in in the new version would revert at reservation during
 that time; returning 0 instead would give winners less $UNRIG when the allowance is sufficient. The gate gives the
@@ -2550,13 +2623,14 @@ old pool and staking in the new one. Early Rewards are not per version: they are
 `EarlyRewards` and claimed in one place with `claim(user)` after unlock.
 
 **Rationale.** Each version is a complete set of contracts, and apart from the token, `EarlyRewards` and the
-Ecosystem Fund, versions do not call each other. A promoter id is the promoter's address, registered once per
-version; with sequential ids, a new version would attribute old links to someone else. An unregistered address is
-booked as no promoter, so a buy-in never fails because of an invalid promoter id.
+Ecosystem Fund, versions do not call each other. A buy-in names its promoter by address, and the address registers
+once per version; if links carried a version's sequential id instead, a new version would attribute old links to
+someone else. An unregistered address is booked as no promoter, so a buy-in never fails because of an invalid
+promoter.
 
 **Impact.** Traders (one more approval, separate claims per version); promoters (no attribution before registering
-in the new version); stakers (manual migration). Old versions' entitlements remain claimable forever (WP Ch.2);
-promoter registration is one free transaction.
+in the new version); stakers (manual migration). Old versions' entitlements remain claimable forever (WP Ch.2; for
+dividends and staked principal see MT-02); promoter registration is one free transaction.
 
 ## 7. Deployment and On-Chain Verification
 
@@ -2607,10 +2681,10 @@ that its `createMarket` reverts (`NewMarketsStopped` while its `Admin` is stoppe
 otherwise `VersionNotEffective`). The behavior of both versions after that, `StakeVote`'s cap on voting
 allowances (6.4) and the next version's effective time reported by `LensCore` have been exercised only with
 single-version deployments and local fixtures, not with a real second version. Every connection in the release is
-an `immutable`, so a migration replaces the whole set, not only the markets contract. After a second version is
-registered, the deployment check "`minterAt(MINTER_INDEX)` equals this version's markets contract" still applies
-to each version; the first version's check "registry length equals `MINTER_INDEX + 1`" no longer holds once a
-second version exists.
+an `immutable`, so a migration replaces the whole set except `Token`, `EarlyRewards` and `EcosystemFund`, not only
+the markets contract. After a second version is registered, the deployment check "`minterAt(MINTER_INDEX)` equals
+this version's markets contract" still applies to each version; the first version's check "registry length equals
+`MINTER_INDEX + 1`" no longer holds once a second version exists.
 
 **Impact.** Future migrations (6.2, 6.4, 6.6).
 
@@ -2903,8 +2977,8 @@ backing Void.
 an option different from the published result; Void is the system-level final option outside all preset options.
 
 **Impact.** A creator who reports in the first 12 hours may be challenged with Void; the challenger must post a 100
-bond. The creator's address cannot back Void; any other address can, including one the creator controls (2.19).
-Challenges close at E+108h.
+bond. The creator's address cannot back Void with a report, a challenge or a closing challenge (it can at UMA and in the
+vote); any other address can, including one the creator controls (2.19). Challenges close at E+108h.
 
 ### 8.9 Two correct votes active at once give 199x (1 + 99 + 99)
 
@@ -2930,31 +3004,35 @@ provide. The full report is in [`audits/measure-twice-2026-12.md`](../audits/mea
 
 **Severity.** Low (impact critical, likelihood extremely low).
 
-**Behavior.** Every staking-side transaction (stake, unstake, claim, classification, and commits in Community
-Sovereign Voting) first brings the global staking ledger up to date. The last part of that work walks one release
-record per day for every day since the previous staking-side transaction, and it cannot be split across
-transactions: the permissionless `advance` moves this cursor only up to the last flagged period boundary, and the
-stretch after it is left to the next staking-side transaction (5.6). The daily records do not need real dividends:
-`inject` is permissionless, and a 1-wei injection per asset per day creates one. They cannot be created faster than
-one per day.
+**Behavior.** Every staking-side transaction (stake, unstake, claim, classification, and new or raised commits in
+Community Sovereign Voting) first brings the global staking ledger up to date; lowering or withdrawing a commit does
+not (5.6). The last part of that work walks up to one release record per asset for each day since the previous
+staking-side transaction, and it cannot be split across transactions: the permissionless `advance` moves this cursor
+only up to the last flagged period boundary, and the stretch after it is left to the next staking-side transaction
+(5.6). The daily records do not need real dividends: `inject` is permissionless, and a 1-wei injection per asset per
+day creates one. They cannot be created faster than one per asset per day.
 
 **Size.** About 7,500 gas per idle day in the first year under current gas rules, rising to about 11,000 near the
 limit, because every record read stays in memory for the rest of the call. The 2^24 per-transaction gas limit is
 exceeded after about 1,800 consecutive days (about five years) in which nobody sends any staking-side transaction.
-Before that, the only cost is that the next staking-side transaction pays for the catch-up (about 2.7 million gas
-after one idle year). For an account with a long voting history, its own first transaction can exceed the limit
-earlier; `advance` and a staking-side transaction by an account with little history, sent first, clear this (5.6).
+Before that, the cost is that the next staking-side transaction pays for the catch-up (measured: the whole transaction
+costs about 2.9 million gas after one idle year, and about 5.2 million more with 33 period boundaries, the most that
+can be waiting). With 33 boundaries waiting, a single call no longer fits from about 1,280 idle days on, and for an
+account with a long voting history its own first transaction can exceed the limit earlier (5.6). `advance`, which
+processes the waiting boundaries in pieces, and then a staking-side transaction for an address without voting history
+clear both.
 
-**Impact.** Exceeding the limit is permanent: from then on every transaction that synchronizes the ledger reverts,
-and staked principal, dividends and vote commits are frozen for good. No one can push the ledger forward afterwards.
+**Impact.** Once the last part alone exceeds the limit, this is permanent: from then on every transaction that
+synchronizes the ledger reverts, staked principal and dividends are frozen for good, and vote commits can no longer
+be made or raised. No one can push the ledger forward afterwards.
 
 **Why v1.0.0 keeps it.** The condition requires about five years with no staking-side transaction from anyone,
-anywhere in the version, and any single transaction before that point resets the cost. An attacker can neither
-accelerate the records (at most one per day) nor block the resetting transaction.
+anywhere in the version, and before that point anyone can reset the cost (see Mitigation). An attacker can neither
+accelerate the records (at most one per asset per day) nor block the resetting transactions.
 
-**Mitigation.** Any staking-side transaction by anyone resets the cost, for example `classifyBallots(anyAddress, 0)`,
-which needs no permission and cannot be blocked. The limit is avoided as long as someone sends such a transaction
-from time to time; anyone can do it.
+**Mitigation.** Anyone can reset the cost: `advance` first if period boundaries are waiting, then a staking-side
+transaction, for example `classifyBallots(address, 0)` for an address without voting history. This needs no
+permission and cannot be blocked. The limit is avoided as long as someone does this from time to time.
 
 **Location.** `src/base/StakingGlobal.sol`, the tail of the global synchronization (`_accTo`, `_rel`), reached from
 `StakingPersonal` through `StakeLedger.sync`.
@@ -2969,8 +3047,9 @@ is credited to it at the boosted weight. The fast path uses the boundary snapsho
 can be triggered by anyone through the permissionless `classifyBallots`.
 
 **Size.** Dust. For one boundary and one asset, all accounts together are over-credited by less than 99 × (whole
-tokens in the global weight before the removal + 1) wei; with the entire 50 billion supply staked and boosted that
-is about 5e14 wei per day per asset. Observed values are 7e6 to 6e8 wei.
+tokens in the global weight before the removal + 1) wei; with the entire 50 billion supply staked and boosted once
+that is about 5e14 wei per day per asset, and with 30 boosts at the same time (2.11) about 1.5e16 wei (0.015 DAI or
+WETH). Values observed in tests are between 7e6 and about 1e11 wei.
 
 **Impact.** The sum of amounts owed can exceed the amount credited to the ledger by this dust. It becomes visible
 only if the ledger is drained completely: the last claim then reverts with `RewardExceedsCredited` (both assets are
@@ -2982,9 +3061,9 @@ changing the audited code.
 
 **Mitigation.** Period boundaries are `U0 + k × 86400`. Ethereum mainnet block timestamps are all ≡ 11 (mod 12).
 The deployed `U0` must be a multiple of 12, so that no block timestamp can equal a boundary. This stays true if the
-slot time is shortened to 6, 4, 3 or 2 seconds; it does not hold with 1-second slots, and it applies only to
-Ethereum mainnet. Neither the contracts nor the deployment check verify `U0 % 12`; the deployment parameters must
-(7.11).
+slot time is changed once, to 8, 6, 4, 3 or 2 seconds; after several changes it depends on when they take effect.
+It does not hold with 1-second slots, and it applies only to Ethereum mainnet. Neither the contracts nor the
+deployment check verify `U0 % 12`; the deployment parameters must (7.11).
 
 **Location.** `src/base/StakingPersonal.sol`, `_slow` (the `y == nowTs` branch when `y` is also a window end).
 
@@ -2997,7 +3076,7 @@ voted amount, and the same amount is injected again when the window ends. The su
 credited by at most (whole tokens in the global weight) wei, with the same effect as above: the last claim reverts
 with `RewardExceedsCredited` until the difference is topped up through `inject`. One second later the books match.
 The condition and the mitigation are the same: a block timestamp equal to a period boundary, which is impossible
-on Ethereum mainnet while `U0` is a multiple of 12. The deployed `U0` is 0.
+on Ethereum mainnet while `U0` is a multiple of 12 and the slot time is as above. The deployed `U0` is 0.
 
 ### MT-04 `entitlementOf`, `claimBreakdown` and `referralItems` under-report; use `previewClaim`
 
@@ -3009,7 +3088,7 @@ on Ethereum mainnet while `U0` is a multiple of 12. The deployed `U0` is 0.
   Positions bought through a promoter are stored under separate keys and are left out: a user whose only position
   was bought through a promoter is shown zero; a user with both kinds is shown only the direct part.
 - In a market that has promoters, the creator fee (in `entitlementOf`) and the promoter fee (in `referralItems`) are
-  shown as zero until every option has been finalized.
+  shown as zero until every bought option has been finalized.
 
 Refund outcomes (Void, governance failure) are not affected.
 
@@ -3018,8 +3097,8 @@ amounts.
 
 **Why v1.0.0 keeps it.** No funds are affected, and `previewClaim` already gives the exact amounts.
 
-**Mitigation.** Front ends and indexers show claimable amounts from `previewClaim`, passing the promoter id recorded
-in the buy-in event (5.15), and do not rely on the three functions above.
+**Mitigation.** Front ends and indexers show claimable amounts from `previewClaim`, passing for each promoter address
+in the buy-in events its id (`Admin.promoterId`, 5.15), and do not rely on the three functions above.
 
 **Location.** `src/Settlement.sol` (`entitlementOf`, `referralItems`); `src/split/LensMarkets.sol`
 (`claimBreakdown`, `referralItems`).
@@ -3055,29 +3134,33 @@ affected; no funds and no voting decisions depend on these fields.
 ### O-1 The boost acts on stake minus mis-voted amount, and the clipped part is recycled at a time the account chooses
 
 **Behavior.** A correct vote adds 99 extra shares on min(correct amount, stake), but only on the part of the stake
-not covered by amounts voted incorrectly in open windows: the boost acts on (stake − mis-voted amount). When an
-account's stake is too low for its boost, the dividends accrued by the excess boost are not paid to it; they are
-held on the account and later recycled into the staking pool, to be released again over 30 days from the next
+not covered by amounts voted incorrectly in open windows (unrevealed amounts count as mis-voted): the boost acts on
+(stake − mis-voted amount). When stake is withdrawn, the boost above the remaining stake stops at once and no longer
+counts in the total weight. When the stake is still there but mis-voted or unrevealed amounts leave too little of it
+for the boost, the dividends accrued by the excess boost are not paid to the account; they are held on it and later
+recycled into the staking pool (called re-injection in section 5), to be released again over 30 days from the next
 period boundary. The whitepaper does not describe this.
 
-Recycling happens when the account itself stakes, unstakes or raises a vote commit, or, once the windows of all the
-keys it has voted under have ended (including keys whose ballots were later withdrawn), when anyone settles it.
-While a window is open nobody else can trigger it, so the account chooses the time; staking 1 wei is enough.
+Recycling happens when the account itself stakes, unstakes, commits to a vote or raises a commit, or, once the
+windows of all the keys it has voted under have ended (including keys whose ballots were later withdrawn), when
+anyone settles it. While a window is open nobody else can trigger it, so the account chooses the time; staking or
+unstaking 1 wei is enough.
 
-**Impact.** Amounts recycled while boost windows are open are distributed at boosted weights, so more of them goes to
-accounts holding a boost at that time (possibly another account of the same person) and less to stakers without a
-boost, compared with recycling after the windows end. In one constructed example a staker without a boost received
-about 16% less than if the clipped account had not triggered the recycling.
+**Impact.** Amounts recycled while boost windows are open are distributed at boosted weights, so a larger part goes to
+accounts holding a boost at that time (possibly the clipped account itself, or another account of the same person) and
+a smaller part to stakers without a boost, compared with recycling after the windows end. An account whose boost is
+already reduced by its own mis-voted or unrevealed amounts can therefore, acting alone, receive more by staking or
+unstaking as little as 1 wei, once or repeatedly, while a window is open than by not doing so, and stakers without a
+boost then receive less. How much depends on the situation: in tests with one such transaction a day the account
+received between 2% and 18% more, and in one constructed example a staker without a boost received about 16% less than
+if the clipped account had not triggered the recycling. These figures are examples, not limits.
 
-**Rationale.** A boost cannot reward more stake than the account has; clipped dividends go back to all stakers
-rather than to the account. Amounts are bounded: nothing is created or lost and no principal is touched, and what
-is recycled is limited to the dividends accrued by the clipped account's own excess boost. In testing, an account
-acting alone did not receive more by unstaking an amount that creates the excess and then triggering the recycling
-than by not unstaking at all (randomized tests over 401 scenarios and targeted tests; this is reasoning and
-testing, not a proof). An account whose boost is already clipped, by an earlier unstake or by amounts voted
-incorrectly, can receive more by triggering the recycling while its windows are open (staking or unstaking 1 wei is
-enough) than by leaving it until they end, and stakers without a boost then receive less. Together with a second
-account of the same person that
+**Rationale.** A boost cannot reward more stake than the account has; clipped dividends go back to all stakers, the
+account among them, rather than to the account alone. Amounts are bounded: nothing is created or lost and no
+principal is touched, and what is recycled is limited to the dividends accrued by the clipped account's own excess
+boost. In testing, an account acting alone whose stake covered its boost and its mis-voted amounts never received
+more by unstaking and then triggering than by not unstaking at all (randomized tests over 401 scenarios and
+targeted tests; this is reasoning and testing, not a proof). Together with a second account of the same person that
 holds an unused boost, and a boost that the person holds while the recycled amount is released, the person can
 receive more, and a staker without a boost less, than if the clipped account had not unstaked at all. After the
 windows of all of an account's keys end, anyone can trigger its recycling immediately.

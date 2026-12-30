@@ -40,7 +40,7 @@ Sections 5 and 6 set out the trust assumptions and the limits of this review and
 | Repository test suite at `v1.0.0` | 1,460 tests in 135 suites, all passing (Foundry 1.8.1) |
 | Mainnet-fork scenarios | four end-to-end market flows against the real external contracts; five UMA dispute outcomes |
 | Post-deployment checks | every one of the 32 checks passed; runtime code of all 19 contracts matches the audited build |
-| Known-issues document | 117 documented behaviours, published with the source |
+| Known-issues document | 118 documented behaviours, published with the source |
 
 ## 2. Scope
 
@@ -96,10 +96,10 @@ Techniques:
   tolerance of 1e-8.
 - **Math library error bounds.** For `lnWad` and `expWad`, error bounds that hold for every input were derived with
   interval arithmetic at 800-bit precision and checked a second time: `lnWad` under-reports by less than 1.051676
-  units of the last place and over-reports by at most 0.051652; `expWad` has a relative error of at most 2.7178e-20.
-  The safety margins in the contracts (`EPS_LN = 2`; `EXP_REL_ERR = 1e6`, a relative margin of 1e-12) cover these
-  bounds. The via-IR and legacy builds of these functions and of the exit-pricing step were compared on 11,000
-  inputs with identical results.
+  units of the last place and over-reports by at most 0.051652; `expWad` has a relative error of at most 2.7178e-20
+  before its result is rounded down to a whole unit. The safety margins in the contracts (`EPS_LN = 2`; `EXP_REL_ERR
+  = 1e6`, a relative margin of 1e-12) cover these bounds. The via-IR and legacy builds of these functions and of the
+  exit-pricing step were compared on 11,000 inputs with identical results.
 - **Mainnet fork integration** at block 26,627,092. The Optimistic Oracle address was confirmed through UMA's Finder;
   the minimum bond for WETH (0.11 WETH), the identifier `ASSERT_TRUTH2` and WETH as collateral were confirmed on
   UMA's whitelists; the Chainlink ETH/USD feed, the Uniswap V3 USDC/WETH 0.05% pool and the Maker LitePSM
@@ -134,8 +134,9 @@ trigger the condition and what it requires.
   almost everything in the same second.
 - **Fix.** The slow path now credits boost over a zero-length span in the same second, using the same strict
   bounds as the fast path. When settlement stops on such a span, `_settle` reports that it stopped, and stake,
-  unstake and vote commits in that second revert with `ClassifyFirst`; otherwise the pending jump would later be
-  credited against a changed stake.
+  unstake and new or raised vote commits revert with `ClassifyFirst` until the account's ballots are classified,
+  by the call itself if its budget suffices or by anyone. Without this, the pending jump would later be credited
+  against a changed stake.
 - **Verification.** 26 test cases in four suites (18 new); 19 fail on the code before the fix and all pass after.
   A conservation test shows 19,800 wei stuck before the fix and 0 after. Removing any part of the fix makes tests
   fail. Storage layout and ABI are unchanged. The regression tests are in `test/audit/measure-twice-2026-12/`.
@@ -149,14 +150,16 @@ trigger the condition and what it requires.
   written, the work to catch up grows by about 7,500 gas per idle day at first and by about 11,000 near the limit.
   After about 1,800 days (about five years) it no longer fits in one transaction.
 - **Effect past that point.** Every entry that first synchronises the global ledger reverts: stake, unstake of
-  principal, reward claims, ballot classification and Sovereign Voting commits.
-- **Condition.** No staking-side transaction on the whole network for about five years. `inject` is permissionless,
-  so anyone can create one dividend record per day with 1 wei; an attacker cannot speed this up (several injections
-  in a day make one record) and cannot stop anyone else from resetting it.
-- **Mitigation.** Before the limit is reached, any account can bring the ledger up to date with one call to
-  `classifyBallots` (any user, any count, including 0).
-- **Why Low.** Impact critical, likelihood extremely low: it needs years in which nobody touches staking, and one
-  transaction by anyone prevents it.
+  principal, reward claims, ballot classification and new or raised Sovereign Voting commits.
+- **Condition.** No staking-side transaction from anyone in this protocol version for about five years. `inject` is
+  permissionless, so anyone can create one dividend record per asset per day with 1 wei; an attacker cannot speed
+  this up (several injections of an asset in a day make one record) and cannot stop anyone else from resetting it.
+- **Mitigation.** Before the limit is reached, anyone can bring the ledger up to date: first `advance` for the period
+  boundaries that are waiting (33 at most), then one call to `classifyBallots` for an address without voting history (any
+  count, including 0). With 33 boundaries waiting, one call alone no longer fits from about 1,280 idle days on, and earlier
+  for an account with a long voting history (known issues, 5.6).
+- **Why Low.** Impact critical, likelihood extremely low: it needs years in which nobody touches staking, and anyone can
+  prevent it (see Mitigation).
 - **Verification.** Reproduced by a gas test that advances the ledger day by day up to the limit.
 
 ### MT-03 — Dust over-credit when a slow-path account is settled in the exact second its boost window ends
@@ -168,14 +171,15 @@ trigger the condition and what it requires.
 - **Condition.** An account on the slow path (boost plus locked amount above its stake) is settled in the exact
   second one of its keys' windows ends. `classifyBallots` is permissionless, so anyone can settle another account
   in that second.
-- **Effect.** The accumulator step that follows the end of the window is credited with boost weight: 7e6 to 6e8 wei
-  per occurrence, at most about 5e14 wei per day per asset for all accounts together. If the reward balance is drawn
-  down to the last wei, the last claimant's claim reverts with `RewardExceedsCredited` until anyone adds the missing
-  dust and calls `inject`. No way to profit was found.
+- **Effect.** The accumulator step that follows the end of the window is credited with boost weight: 7e6 to about 1e11
+  wei per occurrence in tests, at most about 1.5e16 wei (0.015 DAI or WETH) per day per asset for all accounts
+  together. If the reward balance is drawn down to the last wei, the last claimant's claim reverts with
+  `RewardExceedsCredited` until anyone adds the missing dust and calls `inject`. No way to profit was found.
 - **Mitigation.** Period boundaries are `u0 + k * 86400`. Mainnet block timestamps are congruent to 11 modulo 12.
   With `u0` a multiple of 12, no mainnet block can carry a boundary timestamp. This still holds if the slot time
-  becomes 6, 4, 3 or 2 seconds, but not at 1 second, and only on Ethereum mainnet. Neither the contracts nor the
-  deployment verifier checks `u0` modulo 12; the deployed `u0` is 0, a multiple of 12.
+  is changed once, to 8, 6, 4, 3 or 2 seconds, but not at 1 second, and only on Ethereum mainnet; after several
+  changes it depends on when they take effect. Neither the contracts nor the deployment verifier checks `u0` modulo
+  12; the deployed `u0` is 0, a multiple of 12.
 - **Verification.** A test settles in the window-end second and observes the over-credit; settling one second
   later removes it.
 
@@ -186,11 +190,11 @@ trigger the condition and what it requires.
 - **Where.** `Settlement.entitlementOf`, `LensMarkets.claimBreakdown` (which forwards it) and `referralItems`.
 - **What.** Positions bought through a promoter are not counted: a winner holding only such positions is shown 0,
   and a winner holding both kinds is shown only the directly bought part. In a market with promoters, creator and
-  promoter fees are shown as 0 until every option has been closed out.
+  promoter fees are shown as 0 until every option that was bought has been finalised.
 - **Effect.** No funds are affected. `claim` does not read these views; among the deployed contracts only the read-only
   `LensMarkets` calls `entitlementOf`. `previewClaim` returns the correct amounts.
-- **Recommendation.** Front ends and indexers should show claimable amounts from `previewClaim`, passing the
-  promoter id from the buy-in events.
+- **Recommendation.** Front ends and indexers should show claimable amounts from `previewClaim`, passing for each
+  promoter address in the buy-in events its id (`Admin.promoterId`).
 - **Verification.** Tests for `entitlementOf` and `claimBreakdown`; the `referralItems` case was derived from the
   code.
 
@@ -209,20 +213,24 @@ trigger the condition and what it requires.
 
 **Observation.**
 
-Boost that is clipped by the cap is re-injected when the account stakes or unstakes or raises a vote commit, or,
-after the windows of all the keys it has voted under end (including keys whose ballots were withdrawn), when anyone
-settles it; it is distributed again from the next period boundary. While windows are open, most of it goes to
-accounts with boost, so the account choosing the moment can shift part of the dividends from stakers without boost
-to accounts with boost. The re-injected amount is bounded by what the account had clipped, principal is never
-touched and the total is conserved. In randomised tests (401 scenarios) and targeted tests, an account acting alone
-did not receive more by unstaking an amount that creates the clip and then triggering re-injection than by not
-unstaking. An account whose boost is already clipped can receive more by triggering re-injection while its windows
-are open (staking or unstaking 1 wei is enough) than by leaving it until they end, and stakers without boost then
-receive less.
-Together with a second account of the same person that holds an unused boost, and a boost that the person holds
-while the re-injected amount is distributed, the person can receive more, and a staker without boost less, than if
-the clipped account had not unstaked.
-The whitepaper does not describe this behaviour, so it is documented in the known-issues list.
+When mis-voted or unrevealed amounts leave an account too little stake for its boost, the boost is clipped, and the
+dividends of the clipped part are re-injected when the account stakes, unstakes, commits to a vote or raises a
+commit, or, after the windows of all the keys it has voted under end (including keys whose ballots were withdrawn),
+when anyone settles it; they are distributed again from the next period boundary. While windows are open they are
+distributed at boosted weights, so a larger part goes to accounts with boost, and the account choosing the moment
+can shift part of the dividends from stakers without boost to accounts with boost, itself included. The re-injected
+amount is bounded by what the account had clipped, principal is never touched and the total is conserved. In
+randomised tests (401 scenarios) and targeted tests, an account acting alone whose stake covered its boost and its
+mis-voted amounts never received more by unstaking in order to trigger re-injection than by not unstaking. An
+account whose boost is already clipped by its own mis-voted or unrevealed amounts can, acting alone, receive more
+by staking or unstaking as little as 1 wei, once or repeatedly, while a window is open than by not doing so, and
+stakers without boost then receive less; how much depends on the situation (in tests with one such transaction a
+day the account received between 2% and 18% more, and in one constructed example a staker without boost received
+about 16% less than if the clipped account had not triggered the re-injection; these figures are examples, not
+limits). Together with a second account of the same person that holds an unused boost, and a boost that the person
+holds while the re-injected amount is distributed, the person can receive more, and a staker without boost less,
+than if the clipped account had not unstaked. The whitepaper does not describe this behaviour, so it is documented
+in the known-issues list.
 
 ## 5. Trust assumptions
 
