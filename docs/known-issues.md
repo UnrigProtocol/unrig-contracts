@@ -2272,6 +2272,14 @@ $UNRIG minted at settlement with both buy-ins under one key; with the second buy
 that address exited and 5,891 when the first address exited. Ten times the profit pool was 16,931. This was
 reported through the bug bounty program in December 2026.
 
+In an ETH market the same holds for buy-ins made at different ETH prices: each reserves 10 times its value at the
+price of its own entry (3.7), and a partial exit keeps and releases the same fractions of the sum. The amount
+minted is therefore the one that WP Ch.6 gives when the exit is taken to remove the same fraction of every buy-in
+under the key. Measured with 1 ETH bought at 2,999 and 1 ETH at 2,700 on the losing option, 1 ETH on the other
+option and an exit of 1 ETH with a penalty of 0.405 ETH: 40,054 $UNRIG minted with both buy-ins under one key; with
+the buy-ins from two addresses, 39,163 when the buyer at the higher price exited and 40,946 when the buyer at the
+lower price exited.
+
 **Rationale.** Maintaining the list would cost about 22,000 gas per new key; lists come from events and amounts from
 state. Without an indexer, users can still fill in what they bought from their own records.
 
