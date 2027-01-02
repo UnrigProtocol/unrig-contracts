@@ -467,11 +467,25 @@ shares. Measured with the deployed layout and a test oracle: with one earlier wi
 bonds, that share received 400 without a late entry, 250 after one late share (which gained 150) and 115 after 19
 late shares (which gained 285 together). This case was reported through the bug bounty program in December 2026.
 
+The same holds before E+108h for an ordinary challenge. UMA requests open at E+48h, so an undisputed assertion can
+pass its liveness from about E+60h, and while the market has not locked, a challenge that names the asserted option
+buys a share on it. If no share was held on that option before, such a share takes the whole pool, which would
+otherwise go to the treasury. Measured with the deployed layout and a test oracle, with 300 of bonds on other
+options: the treasury received the pool of 300 without a late share and none of it after one late share, whose
+buyer paid 100 and received 400. Shares can be added in this way on the published option too, while an assertion
+on it has passed its liveness: an address challenges with another option and at once challenges back (2.3), which
+costs 200 and adds one share each time. With L of bonds on other options and h winning shares before, k such pairs
+gain k × (L − 100h) ÷ (h + k) in total. Measured with one earlier winning share and 200 of other bonds: that share
+received 300 without pairs, 250 after one pair (which gained 50) and 205 after 19 pairs (which gained 95). Anyone
+can end this window by delivering the result as soon as the liveness has passed. Both cases were reported through
+the bug bounty program in December 2026 by agentjacker (agentjacker on GitHub).
+
 **Rationale.** WP Ch.4: whatever stage they enter at, those on the correct side share equally per share; it also
 specifies where bonds go when the creator does not report, when everyone reported wrongly and when nobody reported.
 
 **Impact.** Early correct reporters and challengers are diluted by later ones, including by shares bought once
-the result was certain; the creator loses the 100 to the
+the result was certain; a share bought in that way on an option that nobody had backed takes the pool that the
+treasury would have taken; the creator loses the 100 to the
 winners when not reporting; the treasury takes the whole pool when everyone was wrong or nobody reported. Each
 share is a real 100 payment.
 
@@ -750,6 +764,13 @@ shared by principal among those present. There is no minimum buy-in and up to 25
 - buying with a second wallet that names the first wallet as promoter can push the promoter ratio close to 100%. A
   promoter equal to the buyer counts as no promoter (2.16), so the dust must come from another address; a creator
   acting as its own promoter is not restricted. None of this needs permission or much capital.
+
+The principal that makes a dust position's option emit weight can be the dust holder's own. Measured: 0.01 on an
+empty option and 10,000 of the same holder on the other option for 30 days; the 10,000 then exits at a penalty of
+0.138, because the only opposing principal is the 0.01 (2.13); 100 is then bought on each option one day before
+the end, and the dust's option wins. The 0.01 received 83.72 of the 85.12 distributable profit and the late 100
+received 1.40; without the 10,000 they received 0.008 and 84.99. This was reported through the bug bounty program
+in December 2026.
 
 **Rationale.** The premium exists only while one holder is alone; as soon as others join it is diluted by
 principal, which in equilibrium is just early entry. Taking everything with 1 wei only means nobody else was
@@ -2270,7 +2291,7 @@ of 5 billion on the winning option that reserved the whole 42.5 billion allowanc
 same option that reserved nothing, 1,000 on the other option and an exit of 5 billion with a penalty of 693: 2,945
 $UNRIG minted at settlement with both buy-ins under one key; with the second buy-in from another address, 0 when
 that address exited and 5,891 when the first address exited. Ten times the profit pool was 16,931. This was
-reported through the bug bounty program in December 2026.
+reported through the bug bounty program in December 2026 by XDZIBECX.
 
 In an ETH market the same holds for buy-ins made at different ETH prices: each reserves 10 times its value at the
 price of its own entry (3.7), and a partial exit keeps and releases the same fractions of the sum. The amount
@@ -2278,7 +2299,7 @@ minted is therefore the one that WP Ch.6 gives when the exit is taken to remove 
 under the key. Measured with 1 ETH bought at 2,999 and 1 ETH at 2,700 on the losing option, 1 ETH on the other
 option and an exit of 1 ETH with a penalty of 0.405 ETH: 40,054 $UNRIG minted with both buy-ins under one key; with
 the buy-ins from two addresses, 39,163 when the buyer at the higher price exited and 40,946 when the buyer at the
-lower price exited.
+lower price exited. This case was reported by XDZIBECX as well.
 
 **Rationale.** Maintaining the list would cost about 22,000 gas per new key; lists come from events and amounts from
 state. Without an indexer, users can still fill in what they bought from their own records.
@@ -2883,6 +2904,10 @@ next minter has been registered; by default after deployment there is none. It i
 computed: on a first commit, on a replacement with a larger amount and on a new commit after a withdrawal. Votes
 committed before the effective time are not recomputed; after it they remain valid at their committed amounts, and
 can still be replaced by the same or a smaller amount, withdrawn and revealed.
+
+In this section "locked amounts" are the amounts in use that 4.5 and 4.7 give: amounts committed to ballots that
+are not yet classified and amounts under a lock penalty. A correctly voted amount stops counting as soon as its
+ballot is classified, although unstaking releases it up to 24 hours later (4.7).
 
 **Rationale.** (1) keeps every committed vote covered by stake still in the address; it does not remove unstaked
 amounts from the lookback balance; (2) keeps the historical balance used in the old version's markets from rising
